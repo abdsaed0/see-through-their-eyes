@@ -8,7 +8,7 @@ import './app.css';
 import * as THREE from 'three/webgpu';
 import { Player } from './audio/player';
 import { Cast, PEOPLE, castTasks } from './film/cast';
-import { CUT, EXPLORE, FILM, GRAN, SEGS, camera, type Shot, ease, gazeLag, rest, shot } from './film/timeline';
+import { CUT, EXPLORE, FILM, GRAN, HOME, SEGS, camera, type Shot, ease, gazeAt, gazeLag, rest, shot } from './film/timeline';
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
@@ -17,6 +17,7 @@ import { Shadows } from './render/core';
 import { pickLods } from './render/lod';
 import { T, U, makeMacroMap, makeSkyMap, makeTextures, makeVolume, plain } from './render/env';
 import { COND, Post, sceneTarget, type Cond } from './render/post';
+import { VEIL } from './render/veil';
 import { UI } from './ui';
 import { Gulls, dust } from './world/air';
 import { ground } from './world/layout';
@@ -57,7 +58,7 @@ async function boot() {
 
   // The eye passes need little, so their shaders are asked for while the street is still unpacking
   const eyes = Promise.all([baked.macro, baked.floaters, baked.field, renderer.init()]).then(([macro, floaters, field]) => {
-    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); post = new Post(rt, plain(floaters, EYE), plain(field, 512)); size(); mark('eyes'); return [post.compile(renderer)];
+    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field); size(); mark('eyes'); return [post.compile(renderer)];
   });
   // The largest files go first
   const streetP = baked.street(), scene = new THREE.Scene(), lit = Promise.all([baked.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
@@ -66,10 +67,10 @@ async function boot() {
   pool.close(); mark('unpacked');
   const sign = new THREE.Texture(signIm); sign.flipY = false; sign.generateMipmaps = true; sign.minFilter = THREE.LinearMipmapLinearFilter; sign.anisotropy = 4; sign.needsUpdate = true;
   makeTextures(layers, 4);
-  buildScene(street, sign, scene); const cast = new Cast(scene, people), gulls = new Gulls();
+  buildScene(street, sign, scene); const cast = new Cast(scene, people, sign), gulls = new Gulls();
   scene.add(gulls.group, dust());
     const at3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  post.movers = [{ o: cast.gran.by.foreR, c: at3(-10, -2, 0), r: 0.17 }, { o: cast.gran.by.handR, c: at3(-8, -2, 0), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.by.hips, c: at3(0, -4, 0), r: 0.68 }, { o: cast.seller.by.handR, c: at3(-8, -2, 0), r: 0.16 }, { o: cast.seller.by.foreR, c: at3(-12, -2, 0), r: 0.18 }, { o: cast.far[0].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[1].by.hips, c: at3(0, 0, 0), r: 0.95 }];
+  post.movers = [{ o: cast.gran.by.foreR, c: at3(-10, -2, 0), r: 0.17 }, { o: cast.gran.by.handR, c: at3(-8, -2, 0), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.by.hips, c: at3(0, -4, 0), r: 0.68 }, { o: cast.seller.by.handR, c: at3(-8, -2, 0), r: 0.16 }, { o: cast.seller.by.foreR, c: at3(-12, -2, 0), r: 0.18 }, { o: cast.far[0].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[1].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[2].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.seller.by.handL, c: at3(8, -2, 0), r: 0.16 }];
   cam.rotation.order = 'YXZ';
 
   const v = new THREE.Vector3(), dir = new THREE.Vector3();
@@ -83,7 +84,8 @@ async function boot() {
     dir.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch));
     cam.up.set(0, 1, 0); cam.lookAt(v.copy(cam.position).add(dir)); cam.rotateZ(c.roll); cam.updateMatrixWorld(true);
   }
-  function drawScene(t: number, am: number, act = t) {
+  function drawScene(t: number, am: number, act = t, lost = 0) {
+    VEIL.on.value = lost; VEIL.gaze.value.set(...gazeAt(act, H > W)); VEIL.aspect.value = W / H; VEIL.split.value = post.split.value;
     U.time.value = am; U.wind.value = calm ? 0.35 : 1;
     place(t); cast.pose(t, am, act); gulls.pose(am);
     pickLods(cam.position, studio ? 1e6 : post.outH * (innerHeight > innerWidth ? 0.6 : 1));
@@ -93,13 +95,13 @@ async function boot() {
     renderer.setRenderTarget(rt); renderer.render(scene, cam);
     cam.updateProjectionMatrix();
   }
-  function finish(t: number, am: number, w: Record<Cond, number>, dissolve: number, end: number) {
+  function finish(t: number, am: number, w: Record<Cond, number>, dissolve: number, end: number, act = t) {
     for (const k of COND) post.w[k].value = w[k];
     // Attention rests on her face when the centre goes missing
     v.setFromMatrixPosition(cast.face.matrixWorld); v.y -= 0.02;
     const d = v.distanceTo(cam.position); v.project(cam);
     const g = smooth(41, 43.6, t);
-    post.gaze.value.set(0.5 + (v.x * 0.5) * g, 0.5 - (v.y * 0.5) * g);
+    const [ex, ey] = gazeAt(act, H > W); post.gaze.value.set(ex + (v.x * 0.5) * g, ey - (v.y * 0.5) * g);
     const [lx, ly] = gazeLag(t, calm); post.lag.value.set(0.5 + lx, 0.5 + ly);
     post.seed.value = am;
     const near = smooth(44, 53, t);
@@ -109,30 +111,30 @@ async function boot() {
     post.render(renderer, cam);
   }
   // The last picture before a cut
-  function before(s: Shot) { aside = 0; seg = s.seg - 1; drawScene(s.prev, s.prev); finish(s.prev, s.prev, s.weights, 0, 0); }
+  function before(s: Shot) { aside = 0; seg = s.seg - 1; drawScene(s.prev, s.prev, s.prev, s.weights.glaucoma); finish(s.prev, s.prev, s.weights, 0, 0); }
   // One film frame from playback time alone
   function filmFrame(time: number, cut: boolean) {
     const s = shot(time, cut);
     if (s.joinAt >= 0 && joinDone !== s.joinAt) { post.hold(renderer, () => before(s)); joinDone = s.joinAt; }
     aside = ease(clamp(s.end)); seg = s.seg;
-    drawScene(s.t, s.t + (s.t >= 60 ? time - (cut ? CUT : FILM) : 0));
+    drawScene(s.t, s.t + (s.t >= 60 ? time - (cut ? CUT : FILM) : 0), s.t, s.weights.glaucoma);
     finish(s.t, s.t + Math.max(0, time - (cut ? 200 : FILM)), s.weights, s.dissolve, s.end);
     ui.caption(s);
     return s;
   }
   let loopAt = 0, loopK = 0;
   const only = () => Object.fromEntries(COND.map((c) => [c, c === cond ? 1 : 0])) as Record<Cond, number>;
-  function exploreFrame(dt: number) {
+  // Life goes on in a window of time and melts into its own beginning
+  function exploreFrame(dt: number, e: { cam: number; act?: [number, number] }, w: Record<Cond, number>) {
     aside = 0; seg = -1;
-    const e = EXPLORE[cond];
     let act = e.cam;
     if (e.act) {
       loopAt += dt;
-      if (e.act[0] + loopAt > e.act[1]) { post.hold(renderer, () => { drawScene(e.cam, amb, e.act![1]); finish(e.cam, amb, only(), 0, 0); }); loopAt = 0; loopK = 1; }
+      if (e.act[0] + loopAt > e.act[1]) { post.hold(renderer, () => { drawScene(e.cam, amb, e.act![1], w.glaucoma); finish(e.cam, amb, w, 0, 0, e.act![1]); }); loopAt = 0; loopK = 1; }
       act = e.act[0] + loopAt; loopK = Math.max(0, loopK - dt / 0.8);
     } else loopK = 0;
-    drawScene(e.cam, amb, act);
-    finish(e.cam, amb, only(), loopK, 0);
+    drawScene(e.cam, amb, act, w.glaucoma);
+    finish(e.cam, amb, w, loopK, 0, act);
   }
 
   function setSplit(x: number) { split = clamp(x, 0.02, 0.98); ui.split(split); if (mode === 'explore') post.split.value = split; }
@@ -143,7 +145,7 @@ async function boot() {
     if (a === 'closecredits') { ui.credits.close(); return; }
     if (a === 'mute') { audio.mute(!audio.muted); const b = ui.tools.querySelector<HTMLElement>('[data-go=mute]')!; b.textContent = audio.muted ? 'Sound on' : 'Mute'; b.setAttribute('aria-pressed', String(audio.muted)); return; }
     const exit = ui.tools.querySelector<HTMLElement>('[data-go=skip]')!; post.split.value = -1; joinDone = -1; const mine = ++turn;
-    if (a === 'play' || a === 'again') { audio.wake(); void mixP.then(() => { if (mine !== turn) return; mode = 'film'; clock = 0; audio.start(); ui.show(ui.film); exit.hidden = false; ui.tools.classList.add('on'); }); return; } else if (a === 'explore') { mode = 'explore'; audio.stop(); ui.show(ui.exp); pick(cond); setSplit(split); } else { mode = 'open'; audio.stop(); ui.show(ui.open); }
+    if (a === 'play' || a === 'again') { audio.wake(); void mixP.then(() => { if (mine !== turn) return; mode = 'film'; clock = 0; audio.start(); ui.show(ui.film); exit.hidden = false; ui.tools.classList.add('on'); loopAt = 0; }); return; } else if (a === 'explore') { mode = 'explore'; audio.stop(); ui.show(ui.exp); pick(cond); setSplit(split); } else { mode = 'open'; loopAt = loopK = 0; audio.stop(); ui.show(ui.open); }
     exit.hidden = true; ui.tools.classList.remove('on');
   }
   addEventListener('keydown', (e) => {
@@ -200,8 +202,7 @@ async function boot() {
       clock += Math.abs(off) > 0.4 && a! > 0 ? off : dt * (1 + clamp(off * 0.8, -0.12, 0.12));
       const s = filmFrame(Math.max(0, clock), cutMode);
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
-    } else if (mode === 'explore') exploreFrame(dt);
-    else { aside = 0; seg = -1; drawScene(0, amb, 0); finish(0, amb, none, 0, 0); }
+    } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
     // Step down only when slow for a while; never step up mid-film
     slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }

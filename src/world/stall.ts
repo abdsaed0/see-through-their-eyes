@@ -7,11 +7,16 @@ import { ground, type Box, rest } from './layout';
 export const STALL = { d0: 17.7, d1: 21.3, front: -1.12, back: -2.3 };
 
 export type Fruit = 'red' | 'green' | 'orange' | 'lemon' | 'pomegranate' | 'onion' | 'kiwi' | 'pear';
+// Fruit that people take in their hands are laid out by the film instead: place, size, scan
+export const HAND = { apple: { at: [-1.96, 0.3325, -19.87], s: 0.0375, kind: 'red', cell: 1 }, bad: { at: [-1.988, 0.275, -19.702], s: 0.0415, kind: 'red', cell: 2 }, pear: { at: [-1.966, 0.272, -20.405], s: 0.034, kind: 'pear', cell: 1 } } as const;
+export const TAG = { at: [-1.715, 0.14, -20.3], h: 0.205 } as const;
+const GONE = [HAND.bad.at, HAND.pear.at];
 // One list per scan: place, size, turn, shade, tint, warmth, roughness
 export type Bin = number[][];
 export const bin = (): Bin => Array.from({ length: FRUIT.cols * FRUIT.rows }, () => []);
 const SKIN: Record<Fruit, number> = { red: 0.42, green: 0.44, orange: 0.6, lemon: 0.58, pomegranate: 0.52, onion: 0.55, kiwi: 0.92, pear: 0.58 };
 export function lay(b: Bin, g: Geo, r: Rng, kind: Fruit, s: number, deep: boolean, pickOne?: number) {
+  if (pickOne === undefined && GONE.some((p) => Math.abs(p[0] - g.m[9]) + Math.abs(p[1] - g.m[10]) + Math.abs(p[2] - g.m[11]) < 0.004)) { const e = new Geo(); e.m = g.m; g = e; b = bin(); }
   const m = g.m, of = FRUIT.kinds[kind], cell = pickOne ?? r.pick(of), T0 = m[0] + m[4] + m[8]; let q: number[];
   if (T0 > 0) { const k = Math.sqrt(T0 + 1) * 2; q = [(m[5] - m[7]) / k, (m[6] - m[2]) / k, (m[1] - m[3]) / k, k / 4]; } else if (m[0] > m[4] && m[0] > m[8]) { const k = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2; q = [k / 4, (m[3] + m[1]) / k, (m[6] + m[2]) / k, (m[5] - m[7]) / k]; } else if (m[4] > m[8]) { const k = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2; q = [(m[3] + m[1]) / k, k / 4, (m[7] + m[5]) / k, (m[6] - m[2]) / k]; } else { const k = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2; q = [(m[6] + m[2]) / k, (m[7] + m[5]) / k, k / 4, (m[1] - m[3]) / k]; }
   b[cell].push(m[9], m[10], m[11], s, ...q, deep ? 0.5 : 1, r.range(0.86, 1.1), r.jit(0.05), SKIN[kind] + r.jit(0.06));
@@ -133,14 +138,7 @@ export function fruitStall(g: Geo, fruit: Bin, cloth: Geo, signs: Geo, leaf: Geo
     if (!k) {
       // Chalked board in a split stick, never quite straight
       g.push().at(front - 0.24, 0.8, -d + r.jit(0.07), Math.PI / 2 + r.jit(0.22), -0.16, r.jit(0.1));
-      const card = g.m, bw = r.range(0.112, 0.13), bh = r.range(0.078, 0.09);
-      g.mat('wood', hex(0x9c7a52), 0.85, 0.2).tube([[0, -0.02, -0.007], [0.001, 0.13, -0.007], [0, 0.21 + bh * 0.62, -0.006]], 0.0042, 6, true);
-      g.push().at(0, 0.21, 0).mat('wood', tint(hex(0x33363a), r.range(0.85, 1.15)), 0.92, 0.3, 0.3).box(bw, bh, 0.007, 0.0018, '', 0.006, r);
-      g.push().at(r.jit(0.012), bh / 2 + 0.001, 0.0, 0, 0, r.jit(0.12)).mat('wood', hex(0xc2a274), 0.85, 0.1); for (const f of [-1, 1]) g.push().at(0, 0, f * 0.0065, 0, f * 0.09).box(0.009, 0.036, 0.0055, 0.001, '', 0.001, r).pop(); g.pop().pop();
-      signs.stack.push(signs.m);
-      signs.m = card;
-      signText(signs, 0, 0.21, 0.0062, bw * 0.96, bh * 0.94, 8 + i, hex(0xdfdbcf));
-      signs.pop(); g.pop();
+      priceTag(g, signs, r, 8 + i); g.pop();
     }
   }));
   // Cloth skirt under the table
@@ -166,6 +164,16 @@ export function fruitStall(g: Geo, fruit: Bin, cloth: Geo, signs: Geo, leaf: Geo
   awning(cloth, g, r, [-2.6, y + 2.78, -(d0 - 0.25)], len + 0.5, 1.95, 0.62, -1, hex(0xb5502f), hex(0xe4d6b8), 0.62, 0.205);
   boxes.push({ min: [back, y, -d1], max: [front, y + 0.85, -d0], c: [0.32, 0.18, 0.08] });
   boxes.push({ min: [-2.6, y + 2.32, -d1 - 0.25], max: [-0.75, y + 2.5, -d0 + 0.25], c: [0.55, 0.3, 0.17] });
+}
+
+// Chalked board held from behind by its stick; nothing crosses the numbers
+export function priceTag(g: Geo, signs: Geo, r: Rng, cell: number) {
+  const bw = r.range(0.122, 0.136), bh = r.range(0.084, 0.094), slip = r.jit(0.012), lean = r.jit(0.12);
+  g.mat('wood', hex(0x9c7a52), 0.85, 0.2).tube([[0, -0.02, -0.009], [0.001, 0.13, -0.009], [0, 0.21 + bh * 0.62, -0.008]], 0.0042, 6, true);
+  g.push().at(0, 0.21, 0).mat('wood', tint(hex(0x33363a), r.range(0.85, 1.15)), 0.92, 0.3, 0.3).box(bw, bh, 0.007, 0.0018, '', 0.006, r);
+  // A short peg on the top edge only
+  g.push().at(slip + bw * 0.3, bh / 2 + 0.006, 0, 0, 0, lean).mat('wood', hex(0xc2a274), 0.85, 0.1); for (const f of [-1, 1]) g.push().at(0, 0, f * 0.0062, 0, f * 0.09).box(0.008, 0.018, 0.005, 0.001, '', 0.001, r).pop(); g.pop().pop();
+  signs.stack.push(signs.m); signs.m = g.m; signText(signs, 0, 0.206, 0.0062, bw * 0.92, bh * 0.92, cell, hex(0xdfdbcf)); signs.pop();
 }
 
 export function leafAt(leaf: Geo, ref: Geo, r: Rng, p: V3, size: number, c: RGB = hex(0x5d7336)) {

@@ -1,7 +1,7 @@
 import { rng, type Rng } from '../gen/noise';
 
 const NAMES = ['Morrow Bakery', 'Salt & Thread', 'Tidewell Fish', 'Olander Books', 'Pennywort Herbs', 'Harrow Lamps', 'Larkin Tea', 'Sunday Fruit'];
-const CARDS = ['3', '80', '95', '70', '85', '60', '40', '55'], HOUSE = ['12', '14', '7', '9', '3', '21', '18'];
+const CARDS = ['30', '80', '95', '70', '85', '60', '40', '55'], HOUSE = ['12', '14', '7', '9', '3', '21', '18'];
 // Pen paths for digits on a 0..1 square, drawn the way a hand would
 const PEN: Record<string, [number, number][][]> = {
   0: [[[0.55, 0.04], [0.2, 0.2], [0.14, 0.62], [0.42, 0.97], [0.8, 0.75], [0.84, 0.3], [0.55, 0.05], [0.42, 0.1]]], 1: [[[0.3, 0.24], [0.56, 0.03], [0.52, 0.98]]], 2: [[[0.16, 0.26], [0.45, 0.02], [0.8, 0.22], [0.6, 0.58], [0.12, 0.95], [0.5, 0.9], [0.92, 0.97]]],
@@ -25,7 +25,7 @@ function chalk(x: CanvasRenderingContext2D, text: string, cx: number, cy: number
   };
   x.fillStyle = '#fff';
   // Smudge from a sleeve, then the stroke gone over twice
-  for (let i = 0; i < 1500; i++) { x.globalAlpha = r() * 0.05; x.fillRect(cx + r.jit(w * 0.55) * r(), cy + r.jit(h * 0.6), r.range(3, 16), r.range(1, 3)); }
+  for (let i = 0; i < 1500; i++) { x.globalAlpha = r() * 0.028; x.fillRect(cx + r.jit(w * 0.62) - 8, cy + r.jit(h * 0.62), r.range(4, 20), r.range(1, 3)); }
   dots(4, 0.05, 6, 3); dots(0, 0.42, 2.3, 16); dots(0.8, 0.4, 1.3, 10);
   x.globalAlpha = 1;
 }

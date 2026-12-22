@@ -37,6 +37,9 @@ function pack(list, si, sw, i) {
 }
 
 export const AK = { smileL: 'AK_44_MouthSmileLeft', smileR: 'AK_45_MouthSmileRight', cheekL: 'AK_07_CheekSquintLeft', cheekR: 'AK_08_CheekSquintRight', squintL: 'AK_19_EyeSquintLeft', squintR: 'AK_20_EyeSquintRight', blinkL: 'AK_09_EyeBlinkLeft', blinkR: 'AK_10_EyeBlinkRight', browUp: 'AK_03_BrowInnerUp', browL: 'AK_01_BrowDownLeft', browR: 'AK_02_BrowDownRight', jaw: 'AK_25_JawOpen' };
+const EASE = { frownL: 'MouthFrownLeft', frownR: 'MouthFrownRight', shrug: 'MouthShrugLower', rollU: 'MouthRollUpper', rollL: 'MouthRollLower', wideL: 'EyeWideLeft', wideR: 'EyeWideRight', outL: 'BrowOuterUpLeft', outR: 'BrowOuterUpRight' };
+// Changes the resting face itself: a scan that frowns can be made calm
+export function settle(m, dir, mix) { const x = rocketbox(dir, [...Object.keys(EASE), ...Object.keys(AK)]); if (x.pos.length !== m.pos.length) throw new Error('settle'); for (const [k, w] of Object.entries(mix)) { const d = x.morph[x.morphs.indexOf(k)]; for (let i = 0; i < m.pos.length; i++) m.pos[i] += d[i] * w; } return m; }
 
 export function rocketbox(dir, morphs = Object.keys(AK)) {
   const name = path.basename(dir), r = loadFbx(`${dir}/${name}_facial.fbx`);
@@ -47,7 +50,7 @@ export function rocketbox(dir, morphs = Object.keys(AK)) {
   r.traverse((o) => { if (o.isBone) { const k = BI[rbName(o.name)]; if (o.name !== 'Bip01' && at[k] === null && (rbName(o.name) !== 'head' || o.name === 'Bip01_Head')) at[k] = v.setFromMatrixPosition(o.matrixWorld).toArray(); } });
   const map = mesh.skeleton.bones.map((b) => BI[rbName(b.name)]);
   const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
-  const mt = morphs.map((k) => { const d = mesh.morphTargetDictionary ?? {}, key = Object.keys(d).find((x) => x.endsWith(AK[k])); return key ? g.morphAttributes.position[d[key]] : null; });
+  const mt = morphs.map((k) => { const d = mesh.morphTargetDictionary ?? {}, key = Object.keys(d).find((x) => x.endsWith(AK[k] ?? EASE[k])); return key ? g.morphAttributes.position[d[key]] : null; });
   const seen = new Map(), out = { pos: [], nor: [], uv: [], si: [], sw: [], idx: [], tri: [], morph: morphs.map(() => []) };
   for (const gr of g.groups) for (let i = gr.start; i < gr.start + gr.count; i++) {
     const key = [gr.materialIndex, P.getX(i).toFixed(3), P.getY(i).toFixed(3), P.getZ(i).toFixed(3), U.getX(i).toFixed(5), U.getY(i).toFixed(5), N.getX(i).toFixed(1), N.getY(i).toFixed(1), N.getZ(i).toFixed(1)].join();

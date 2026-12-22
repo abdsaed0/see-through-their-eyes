@@ -3,7 +3,7 @@ import { Geo, hex, mixc, tint, type RGB } from '../gen/geo';
 import type { V3 } from '../gen/sky';
 import { leafAt, signText } from './stall';
 
-export interface Opening { x: number; y: number; w: number; h: number; arch?: boolean; kind: 'door' | 'window' | 'shop' | 'open'; paint?: RGB; state?: number; trim?: RGB; back?: RGB }
+export interface Opening { x: number; y: number; w: number; h: number; arch?: boolean; kind: 'door' | 'window' | 'shop' | 'open' | 'entry'; paint?: RGB; state?: number; trim?: RGB; back?: RGB }
 export interface Facade { w: number; h: number; c: RGB; seed: number; open: Opening[]; base?: RGB; wear?: number; damp?: number; cornice?: 'stone' | 'tile' | 'plain'; bottom?: number; signs?: Geo; numbers?: number[] }
 
 const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 1000) / 1000))].sort((x, y) => x - y);
@@ -127,13 +127,59 @@ function opening(g: Geo, kit: Kit, o: Opening, f: Facade, r: Rng) {
     doorFill(g, kit, o, D, y0, spring, y1, paint, r);
     if (f.signs && f.numbers) numberPlate(g, f.signs, hw + 0.33, y0 + 1.72, f.numbers[kit.num++ % f.numbers.length], r);
   }
+  else if (o.kind === 'entry') entry(g, o, D, y0, y1, paint, r);
   else darkBack(g, o, D, y0, y1, r);
   g.pop();
 }
 
+// A door that really opens: frame, sill and the dim hall behind; the leaf itself hangs on its own hinges
+function entry(g: Geo, o: Opening, D: number, y0: number, y1: number, paint: RGB, r: Rng) {
+  const w = o.w, h = y1 - y0, J = 0.05, Z = -D - 2.1, a = -w / 2 - 0.55, b = w / 2 + 0.5, top = y1 + 0.35, wall = hex(0x7a6852);
+  g.push().at(0, y0, -D + 0.05);
+  for (const s of [-1, 1]) { g.push().at(s * (w / 2 - J / 2), h / 2, 0.012); board(g, J, h, 0.09, tint(paint, 0.94), (_, y) => 0.34 + 0.3 * smooth(-h / 2 + 0.5, -h / 2, y), r); g.pop(); }
+  g.push().at(0, h - 0.022, 0.014); board(g, w, 0.055, 0.1, tint(paint, 0.94), () => 0.36, r); g.pop(); g.pop();
+  const q = (c: RGB, p: V3[], n: V3, ao: number[], k = 1) => { g.mat(k > 1 ? 'stone' : 'plaster', c, 0.95, 0); g.quad(...(p.map((v, i) => g.v(v, n, (v[0] + v[2]) * k, v[1] * k, ao[i])) as [number, number, number, number])); };
+  q(wall, [[a, y0, Z], [b, y0, Z], [b, top, Z], [a, top, Z]], [0, 0, 1], [0.2, 0.2, 0.08, 0.08]);
+  q(wall, [[a, y0, -D], [a, y0, Z], [a, top, Z], [a, top, -D]], [1, 0, 0], [0.42, 0.2, 0.08, 0.2]);
+  q(wall, [[b, y0, Z], [b, y0, -D], [b, top, -D], [b, top, Z]], [-1, 0, 0], [0.2, 0.4, 0.2, 0.08]);
+  q(hex(0x6f5646), [[a, y0, -D], [b, y0, -D], [b, y0, Z], [a, y0, Z]], [0, 1, 0], [0.62, 0.62, 0.22, 0.22]);
+  q(tint(wall, 0.8), [[a, top, Z], [b, top, Z], [b, top, -D], [a, top, -D]], [0, -1, 0], [0.06, 0.06, 0.12, 0.12]);
+  for (const s of [-1, 1]) q(wall, s < 0 ? [[-w / 2, y0, -D], [a, y0, -D], [a, top, -D], [-w / 2, top, -D]] : [[b, y0, -D], [w / 2, y0, -D], [w / 2, top, -D], [b, top, -D]], [0, 0, -1], [0.2, 0.15, 0.08, 0.1]);
+  // Sill worn hollow, pegs with a coat and a cap, a narrow table with a jug
+  g.push().at(0, y0 - 0.06, 0.13, 0, 0.015).mat('stone', hex(0xa79a86), 0.72, 0.25).box(w + 0.3, 0.15, 0.42, 0.02, '', 0.014, r).pop();
+  g.push().at(0, y0 + 0.012, -D * 0.5).mat('wood', hex(0x6b4c33), 0.8, 0.5).box(w, 0.03, D, 0.006, '', 0.004, r).pop();
+  g.ao = 0.42;
+  g.push().at(a + 0.03, y0 + 1.62, -D - 0.72, Math.PI / 2).mat('wood', hex(0x5c412c), 0.8, 0.4).box(0.9, 0.09, 0.024, 0.005, 'k', 0.004, r);
+  for (const x of [-0.32, -0.02, 0.3]) g.push().at(x, -0.01, 0.035, 0, 0.3).box(0.018, 0.018, 0.075, 0.004).pop();
+  g.mat('cloth', hex(0x46525c), 0.95, 0.1).grid((u, v) => [-0.02 + (u - 0.5) * (0.2 + 0.26 * smooth(0, 0.3, v)), -0.02 - v * 0.95, 0.06 + 0.055 * Math.sin(u * Math.PI) + 0.018 * Math.sin(u * 17 + v * 2) * v], 14, 9, (u, v) => [u * 0.5, v]);
+  g.push().at(0.3, -0.03, 0.07, 0, 1.2).mat('cloth', hex(0x6a5a48), 0.95, 0.1).lathe([[0, 0.05], [0.07, 0.045], [0.11, 0.01], [0.115, 0], [0, 0]], 16).pop().pop();
+  g.push().at(0.1, y0, Z + 0.22); for (const x of [-0.42, 0.42]) g.push().at(x, 0.4, 0).mat('wood', hex(0x6b4c33), 0.8, 0.4).box(0.045, 0.8, 0.3, 0.005, '', 0.004, r).pop();
+  g.push().at(0, 0.81, 0).mat('wood', hex(0x6b4c33), 0.8, 0.4).box(1.0, 0.035, 0.36, 0.006, 'k', 0.004, r).pop().push().at(-0.2, 0.828, 0).mat('stone', hex(0xc7b48e), 0.4, 0.1).lathe([[0, 0], [0.06, 0], [0.085, 0.07], [0.07, 0.16], [0.04, 0.2], [0.052, 0.24], [0, 0.2]], 14).pop().pop();
+  g.ao = 1;
+}
+
+// One leaf, hung at x = 0 and reaching to x = w, face toward the street
+export function doorLeaf(g: Geo, w: number, H: number, paint: RGB, r: Rng) {
+  const st = 0.11, wear = (x: number, y: number) => 0.18 + 0.32 * Math.exp(-(((x - w + 0.075) / 0.13) ** 2) - (((y - 1.0) / 0.24) ** 2)) + 0.36 * smooth(0.42, 0, y) + 0.12 * smooth(1.6, 0.9, y), put = (x: number, y: number, a: number, b: number, d: number, c: RGB, z = 0, less = 0) => { g.push().at(x, y, z); board(g, a, b, d, c, (u, v) => wear(x + u, y + v) - less, r); g.pop(); };
+  for (const x of [st / 2, w - st / 2]) put(x, H / 2, st, H, 0.046, paint);
+  const rails = [[0, 0.21], [0.84, 0.17], [H - 0.13, 0.13]], mid = w / 2;
+  for (const [y, b] of rails) put(mid, y + b / 2, w - st * 2 + 0.004, b, 0.045, tint(paint, r.range(0.96, 1.03)), -0.0008);
+  for (let k = 0; k < 2; k++) {
+    const y0 = rails[k][0] + rails[k][1], y1 = rails[k + 1][0], b = y1 - y0, cy = (y0 + y1) / 2; put(mid, cy, 0.09, b, 0.045, paint, -0.0008);
+    for (const s of [-1, 1]) {
+      const a = (w - st * 2 - 0.09) / 2, x = mid + s * (0.045 + a / 2); put(x, cy, a + 0.01, b + 0.01, 0.014, tint(paint, 0.9), -0.012, 0.08); put(x, cy, a - 0.08, b - 0.08, 0.012, tint(paint, 1.02), -0.0035, 0.02);
+      for (const q of [-1, 1]) { g.push().at(x + q * (a / 2 - 0.007), cy, 0.006).mat('wood', tint(paint, 1.03), 0.6, 0.36, 1).box(0.015, b, 0.014, 0.006, 'k', 0.001, r).pop(); g.push().at(x, cy + q * (b / 2 - 0.007), 0.006).mat('wood', tint(paint, 1.03), 0.6, 0.36, 1).box(a, 0.015, 0.014, 0.006, 'k', 0.001, r).pop(); }
+    }
+  }
+  for (const y of [0.22, H * 0.5, H - 0.22]) { g.push().at(-0.004, y, 0.025); iron(g, 0.9).lathe([[0, -0.052], [0.006, -0.05], [0.009, -0.046], [0.009, 0.046], [0.006, 0.05], [0, 0.054]], 9).push().at(0.026, 0, 0).box(0.045, 0.082, 0.004, 0.0015, 'k').pop().pop(); }
+  // A knob on both sides, a letter slot, a small iron ring
+  for (const s of [1, -1]) { g.push().at(w - 0.06, 1.0, s * 0.0255, s < 0 ? Math.PI : 0); brass(g, 0.15).box(0.047, 0.19, 0.005, 0.0022, 'k').push().at(0, 0.03, 0.002, 0, Math.PI / 2); brass(g, 0.3).lathe([[0.02, 0], [0.019, 0.005], [0.01, 0.009], [0.009, 0.026]], 16); brass(g, 1).lathe([[0.009, 0.025], [0.019, 0.031], [0.0265, 0.041], [0.028, 0.05], [0.025, 0.06], [0.016, 0.067], [0, 0.069]], 18).pop().pop(); }
+  g.push().at(mid, 0.925, 0.0245, 0, 0, 0.004); brass(g, 0.2).box(0.235, 0.062, 0.005, 0.002, 'k'); brass(g, 0.7).push().at(0, 0.002, 0.004, 0, 0.05).box(0.2, 0.036, 0.004, 0.0015, 'k').pop().pop();
+}
+
 function darkBack(g: Geo, o: Opening, D: number, y0: number, y1: number, r: Rng) {
   const c = o.back ?? hex(0x5a4a3a), Z = -D - 1.9, hw = o.w / 2;
-  g.mat('plaster', c, 0.95, 0.3);
+  g.mat('plaster', c, 0.95, 0);
   const q = (a: V3, b: V3, c1: V3, d: V3, n: V3, ao: number[]) => g.quad(g.v(a, n, a[0] + a[2], a[1], ao[0]), g.v(b, n, b[0] + b[2], b[1], ao[1]), g.v(c1, n, c1[0] + c1[2], c1[1], ao[2]), g.v(d, n, d[0] + d[2], d[1], ao[3]));
   q([-hw - 0.4, y0, Z], [hw + 0.4, y0, Z], [hw + 0.4, y1 + 0.3, Z], [-hw - 0.4, y1 + 0.3, Z], [0, 0, 1], [0.3, 0.3, 0.12, 0.12]);
   q([-hw - 0.4, y0, -D], [-hw - 0.4, y0, Z], [-hw - 0.4, y1 + 0.3, Z], [-hw - 0.4, y1 + 0.3, -D], [1, 0, 0], [0.4, 0.25, 0.1, 0.2]);
@@ -226,14 +272,14 @@ function windowFill(g: Geo, kit: Kit, o: Opening, D: number, y0: number, sp: num
   g.pop();
   const st = o.state ?? 1;
   if (st > 0) for (const s of [-1, 1]) {
-    const lw = w / 2 - 0.004, open = st === 1 ? r.range(2.5, 3.07) : st === 2 ? r.range(0.08, 0.4) : r.range(1.2, 2.9), sag = -s * r.range(0, 0.012);
+    const lw = w / 2 - 0.004, open = st === 4 ? r.range(3.06, 3.1) : st === 1 ? r.range(2.5, 3.07) : st === 2 ? r.range(0.08, 0.4) : r.range(1.2, 2.9), sag = -s * r.range(0, 0.012);
     g.push().at(s * (w / 2 + 0.012), my, 0.05, s * open, 0, sag).at(-s * (lw / 2), 0, 0, 0);
     shutterLeaf(g, lw, h - 0.02, tint(paint, r.range(0.9, 1.05)), r);
     for (const y of [-0.36, 0.36]) for (const f of [-1, 1]) { g.push().at(s * (lw / 2 - 0.07), h * y, f * 0.0195); iron(g, r.range(0.85, 1.2)).box(0.15, 0.022, 0.003, 0.001).push().at(-s * 0.05, 0, f * 0.002).box(0.006, 0.006, 0.003, 0.001).pop().pop(); }
     g.pop();
     for (const y of [-0.36, 0.36]) { g.push().at(s * (w / 2 + 0.014), my + (h - 0.02) * y, 0.052); iron(g).lathe([[0.009, -0.03], [0.009, 0.03], [0, 0.033]], 8).push().at(0, 0, -0.03).box(0.02, 0.018, 0.06, 0.003).pop().pop(); }
     // Little iron catch holding the open leaf
-    if (st === 1) { g.push().at(s * (w / 2 + lw * 0.93), y0 + 0.02, 0.03); iron(g).tube([[0, -0.045, 0], [0, -0.045, 0.05], [0.004, -0.02, 0.062], [0, 0.03, 0.062], [0.012, 0.048, 0.06]], 0.0045, 6, true).pop(); }
+    if (st === 1 || st === 4) { g.push().at(s * (w / 2 + lw * 0.93), y0 + 0.02, 0.03); iron(g).tube([[0, -0.045, 0], [0, -0.045, 0.05], [0.004, -0.02, 0.062], [0, 0.03, 0.062], [0.012, 0.048, 0.06]], 0.0045, 6, true).pop(); }
   }
 }
 

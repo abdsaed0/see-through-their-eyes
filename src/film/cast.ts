@@ -1,20 +1,18 @@
 import * as THREE from 'three/webgpu';
 import type { Baked } from '../baked';
-import { rng, smooth } from '../gen/noise';
-import { Geo } from '../gen/geo';
+import { smooth } from '../gen/noise';
 import { hero } from '../people/actor';
 import { Player, loadPerson } from '../people/player';
 import { LAYER_HERO } from '../render/core';
 import { Fn, abs, float, length, max, mix, positionWorld, smoothstep, uv, vec2, vec3, vec4 } from '../render/tsl';
 import { SUN } from '../gen/sky';
-import { contactNode, haze, sunShadow, surfaceNode } from '../render/light';
-import { fruitMesh } from '../world/fruit';
-import { FRUIT } from '../baked/fruit';
-import { lay, bin } from '../world/stall';
+import { contactNode, haze, sunShadow } from '../render/light';
 import { ground, groundXZ } from '../world/layout';
-import { blend, flat, lift, toGeometry } from '../world/scene';
-import { BR, LINE, ballAt } from './ball';
+import { blend, flat, lift } from '../world/scene';
+import { BR, LINE, ballAt, ballTurn } from './ball';
 import { ballMaterial } from './leather';
+import { gone } from '../render/veil';
+import { Things } from './things';
 import { GRAN } from './timeline';
 
 const NAMES = ['grandmother', 'seller', 'boy', 'man', 'woman', 'denim'] as const;
@@ -30,35 +28,33 @@ function printMap(d: Uint8Array) {
 }
 
 export class Cast {
-  gran: Player; seller: Player; child: Player; far: Player[]; all: Player[]; face = new THREE.Object3D(); ball: THREE.Mesh; held: THREE.Mesh; shade: THREE.Mesh[] = []; touch: THREE.Mesh[] = [];
-  constructor(scene: THREE.Scene, people: Player[]) {
-    const mat = flat(surfaceNode()), one = (f: (q: Geo) => void) => { const q = new Geo(); f(q); return hero(new THREE.Mesh(toGeometry(q.data()), mat)); };
+  gran: Player; seller: Player; child: Player; far: Player[]; all: Player[]; face = new THREE.Object3D(); ball: THREE.Mesh; things: Things; shade: THREE.Mesh[] = []; touch: THREE.Mesh[] = [];
+  constructor(scene: THREE.Scene, people: Player[], sign: THREE.Texture) {
     this.all = people;
     [this.gran, this.seller, this.child, ...this.far] = this.all;
     scene.add(...this.all.map((x) => x.root));
     // Middle of her face, where attention rests
     const g = this.gran.p, H = g.at[g.bones.indexOf('head')], E = g.at[g.bones.indexOf('eyeL')];
     this.face.position.set(0, E[1] - H[1] - 2, E[2] - H[2] + 1.5); this.gran.by.head.add(this.face);
-    const own = bin(), stalk = one((q) => lay(own, q, rng(3), 'red', 0.0375, false, FRUIT.kinds.red[1])); this.held = hero(fruitMesh(FRUIT.kinds.red[1], new Float32Array(own[FRUIT.kinds.red[1]]), 1)!); this.held.add(stalk);
+    this.things = new Things(scene, this.seller, this.far[1], this.far[2], this.far[0], sign);
     this.ball = hero(new THREE.Mesh(new THREE.SphereGeometry(BR, 48, 32), ballMaterial())); this.ball.matrixAutoUpdate = false;
-    scene.add(this.held, this.ball);
+    scene.add(this.ball);
     // Ball, the hem of her skirt, and every walking foot
-    this.touch = [0.1, 0.36, ...Array(8).fill(0.16)].map((R, i) => { const q = new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), a = q.attributes.uv; for (let k = 0; k < a.count; k++) a.setXY(k, a.getX(k) * 2 - 1, a.getY(k) * 2 - 1); const m = new THREE.Mesh(q, flat(contactNode(float([0.75, 0.6][i] ?? 0.8)), { ...blend, ...lift })); m.renderOrder = 2; scene.add(m); return m; });
+    this.touch = [0.1, 0.36, ...Array(8).fill(0.16)].map((R, i) => { const q = new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), a = q.attributes.uv; for (let k = 0; k < a.count; k++) a.setXY(k, a.getX(k) * 2 - 1, a.getY(k) * 2 - 1); const m = new THREE.Mesh(q, flat(contactNode(i ? float(i === 1 ? 0.6 : 0.8) : smoothstep(0.6, 0.2, gone()).mul(0.75)), { ...blend, ...lift })); m.renderOrder = 2; scene.add(m); return m; });
     this.far.forEach((f, i) => { f.mesh.layers.disable(LAYER_HERO); this.shade[i] = groundShade(); scene.add(this.shade[i]); });
   }
 
-  // t is film time, amb a clock that never stops, act the child's own time
+  // t is film time, amb a clock that never stops, act the time of everyone on the street but her
   pose(t: number, amb: number, act = t) {
-    this.gran.act(t, amb); this.seller.act(t, amb); this.child.act(act, act === t ? amb : act); this.far.forEach((f) => f.act(t, amb));
-    const b = ballAt(act), a = this.seller.track('apple')!;
+    this.gran.act(t, amb); for (const p of this.all) if (p !== this.gran) p.act(act, amb);
+    const b = ballAt(act), home = this.things.inside(act); this.far[0].root.visible = this.shade[0].visible = !home;
     // A squashed ball stays pressed to the foot or the stones and bulges sideways
     const k = b[4], w = 1 + (1 - k) * 0.45, n = b[5] ? KICK : UP, press = b[5] ? (1 - k) * BR : 0; SQ.set(w + (k - w) * n.x * n.x, (k - w) * n.x * n.y, (k - w) * n.x * n.z, b[0] - n.x * press, (k - w) * n.x * n.y, w + (k - w) * n.y * n.y, (k - w) * n.y * n.z, b[1] - (b[5] ? 0 : (1 - k) * BR), (k - w) * n.x * n.z, (k - w) * n.y * n.z, w + (k - w) * n.z * n.z, b[2] - n.z * press, 0, 0, 0, 1);
-    this.ball.matrix.makeRotationAxis(ROLL, -b[3]).multiply(TILT).premultiply(SQ);
-    this.held.position.set(a[0] / 100, a[1] / 100, a[2] / 100); this.held.quaternion.set(a[3], a[4], a[5], a[6]);
-    this.all.forEach((p) => p.root.updateMatrixWorld(true));
+    this.ball.matrix.makeRotationFromQuaternion(TURN.fromArray(ballTurn(act)).normalize()).premultiply(SQ);
+    this.all.forEach((p) => p.root.updateMatrixWorld(true)); this.things.pose(act);
     const put = (m: THREE.Mesh, x: number, y: number, z: number) => { const g = groundXZ(x, z), k = 1 - smooth(0.05, 0.2, y - g); m.position.set(x, g + 0.012, z); m.scale.setScalar(Math.max(0.01, k)); };
     put(this.touch[0], b[0], b[1] - BR, b[2]); put(this.touch[1], GRAN.x, groundXZ(GRAN.x, -GRAN.d), -GRAN.d);
-    [this.child, ...this.far].forEach((p, i) => ['R', 'L'].forEach((s, k) => { P.setFromMatrixPosition(p.by['toe' + s].matrixWorld); Q.setFromMatrixPosition(p.by['foot' + s].matrixWorld); put(this.touch[2 + i * 2 + k], P.x * 0.6 + Q.x * 0.4, P.y - 0.02, P.z * 0.6 + Q.z * 0.4); }));
+    [this.child, ...this.far].forEach((p, i) => ['R', 'L'].forEach((s, k) => { P.setFromMatrixPosition(p.by['toe' + s].matrixWorld); Q.setFromMatrixPosition(p.by['foot' + s].matrixWorld); put(this.touch[2 + i * 2 + k], P.x * 0.6 + Q.x * 0.4, P.y - 0.02, P.z * 0.6 + Q.z * 0.4); if (i === 1) this.touch[4 + k].visible = !home; }));
     this.shade.forEach((m, i) => { P.setFromMatrixPosition(this.far[i].by.hips.matrixWorld); m.position.set(P.x, groundXZ(P.x, P.z) + 0.012, P.z); });
   }
 
@@ -70,7 +66,7 @@ export class Cast {
     return [new THREE.Vector3(GRAN.x, ground(GRAN.d) + 0.8 + 0.36 * k, -GRAN.d), 3.3 - 1.4 * k];
   }
 }
-const KICK = new THREE.Vector3(LINE[0], 0, LINE[1]), UP = new THREE.Vector3(0, 1, 0), ROLL = new THREE.Vector3(-LINE[1], 0, LINE[0]), SQ = new THREE.Matrix4(), TILT = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.5, 0.3, 0.7)), P = new THREE.Vector3(), Q = new THREE.Vector3();
+const KICK = new THREE.Vector3(LINE[0], 0, LINE[1]), UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Quaternion(), SQ = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Vector3();
 
 // Soft long shadow for people too far away for the moving shadow map
 function groundShade() {

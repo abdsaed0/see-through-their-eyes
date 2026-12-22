@@ -1,6 +1,9 @@
 import { clamp, rng, smooth } from '../gen/noise';
 import { SEGS, camera, shot, steps, walked } from '../film/timeline';
 import { BOUNCES, HIT, ROLLING, STOP, ballAt, paceAt } from '../film/ball';
+import { DRIBBLE } from '../film/dribble';
+import { THUDS, TOUCHES } from '../film/juggle';
+import { DOOR, KNOCKS } from '../film/life';
 
 const R = rng(314), B = rng(1849);
 
@@ -146,6 +149,15 @@ export function score(ctx: BaseAudioContext, out: AudioNode, t0: number, cut: bo
     const s = i * 0.085, v = paceAt(ROLLING + s) / 1.3;
     if (!cut || m + s < 8.9) burst(m + s + B.jit(0.02), 0.012 * v * B.range(0.5, 1.2), { f: 260 + 420 * v, type: 'bandpass', q: 1.1, pan: ballPan(ROLLING + s), wet: 0.12, dur: 0.16, decay: 0.03 }, B);
   }
+
+  // Small quiet lives: taps on the ball, knuckles on wood, a latch and a closing door; softer with distance
+  const L = rng(77), away = (t: number, x: number, d: number) => { const c = camera(t).p; return 7 / (7 + Math.hypot(x - c[0], d - walked(t))); };
+  const taps = [...TOUCHES.map((q) => [q.t, q.k === 'knee' ? 0.055 : q.k === 'sole' ? 0.035 : 0.075, q.k === 'knee' ? 92 : 128]), ...THUDS.map((q) => [q.t, 0.085 * Math.sqrt(Math.min(1, q.h)), 118]), ...DRIBBLE.map((q) => [q[0], 0.06, 122])];
+  for (const [t, g, f] of taps) for (const m of mapped(t, cut)) { const b = ballAt(t); if (t > 0.1 && b[0] < 5) thud(m, g * away(t, b[0], -b[2]) * L.range(0.8, 1.1), f * L.range(0.95, 1.06), ballPan(t)); }
+  const dd = DOOR.d0 + DOOR.w / 2, wood = (t: number, g: number, f: number, k = 1) => { for (const m of mapped(t, cut)) { const a = g * away(t, DOOR.leaf, dd), pan = panAt(t, DOOR.leaf, dd); thud(m, a, f, pan); burst(m, a * 0.5 * k, { f: f * 4.6, type: 'bandpass', q: 2.2, pan, wet: 0.4, dur: 0.14, decay: 0.02 }, L); } };
+  KNOCKS.forEach((t, i) => wood(t, 0.075 * [0.85, 1, 0.9][i % 3], 185 + 9 * (i % 3)));
+  for (const [t, g] of [[DOOR.open[0] - 0.1, 0.012], [DOOR.shut[1] + 0.02, 0.016]]) for (const m of mapped(t, cut)) burst(m, g * away(t, DOOR.leaf, dd) * 2, { f: 2300, type: 'bandpass', q: 3, pan: panAt(t, DOOR.leaf, dd), wet: 0.4, dur: 0.08, decay: 0.008 }, L);
+  wood(DOOR.shut[1], 0.085, 96, 0.6);
 
   // Gulls: very far, almost all echo
   const gull = (t: number, f: number, pan: number, g: number) => {

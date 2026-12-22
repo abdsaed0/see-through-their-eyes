@@ -21,7 +21,7 @@ export const SUN_E: [number, number, number] = [10.5, 8.5, 6.1];
 export { atmosphere };
 
 export interface Tex {
-  surf: THREE.DataArrayTexture; macro: THREE.DataTexture; sky: THREE.DataTexture;
+  surf: THREE.DataArrayTexture; macro: THREE.DataTexture; field: THREE.DataTexture; sky: THREE.DataTexture;
   volA: THREE.Data3DTexture; volB: THREE.Data3DTexture; shadow: THREE.DepthTexture; hero: THREE.DepthTexture;
 }
 export const T = {} as Tex;

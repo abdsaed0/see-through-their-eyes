@@ -50,13 +50,14 @@ export function makeFloaters() {
 export function makeField() {
   const n = 512, out = new Uint8Array(n * n * 4);
   // x, y, radius x, radius y, angle; an upper arc and a lower nasal patch, as in arcuate loss
-  const spots = [[0.3, 0.36, 0.13, 0.085, -0.5], [0.2, 0.5, 0.085, 0.1, 0.1], [0.42, 0.23, 0.11, 0.06, -0.15], [0.63, 0.583, 0.066, 0.054, -0.1], [0.592, 0.632, 0.05, 0.038, 0.5], [0.654, 0.566, 0.036, 0.036, 0], [0.75, 0.37, 0.06, 0.075, 0.2], [0.1, 0.26, 0.1, 0.12, 0.3]];
+  const spots = [[0.3, 0.36, 0.13, 0.085, -0.5], [0.2, 0.5, 0.085, 0.1, 0.1], [0.42, 0.23, 0.11, 0.06, -0.15], [0.612, 0.584, 0.036, 0.022, -0.12], [0.662, 0.578, 0.034, 0.02, 0.12], [0.64, 0.615, 0.058, 0.018, 0.16], [0.706, 0.622, 0.036, 0.014, 0.3], [0.83, 0.3, 0.06, 0.08, 0.2], [0.1, 0.26, 0.1, 0.12, 0.3]];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const u = x / n, v = y / n, i = (y * n + x) * 4;
-    const wx = 0.06 * fbm2(u * 4, v * 4, 64, 2, 11), wy = 0.06 * fbm2(u * 4, v * 4, 64, 2, 23);
+        // Low on the right the edge is ragged, with bays and tongues
+    const low = smooth(0.5, 0.56, v) * smooth(0.47, 0.53, u), wx = (0.06 - 0.04 * low) * fbm2(u * 4, v * 4, 64, 2, 11), wy = (0.06 - 0.04 * low) * fbm2(u * 4, v * 4, 64, 2, 23), rx1 = low * 0.03 * fbm2(u * 13, v * 17, 64, 3, 81), ry1 = low * 0.02 * fbm2(u * 13, v * 17, 64, 3, 97);
     let f = 0;
     for (const [cx, cy, rx, ry, a] of spots) {
-      const dx = u + wx - cx, dy = v + wy - cy, c = Math.cos(a), s = Math.sin(a);
+      const dx = u + wx + rx1 - cx, dy = v + wy + ry1 - cy, c = Math.cos(a), s = Math.sin(a);
       const d = ((dx * c + dy * s) / rx) ** 2 + ((-dx * s + dy * c) / ry) ** 2;
       f += Math.exp(-d * 1.05);
     }

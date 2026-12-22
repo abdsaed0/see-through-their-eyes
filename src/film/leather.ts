@@ -1,6 +1,7 @@
 import { T } from '../render/env';
 import { bumped, dist, haze, sat, shade } from '../render/light';
-import { Fn, cameraPosition, clamp, cross, dot, float, fwidth, max, mix, normalWorldGeometry, normalize, positionLocal, positionWorld, pow, sin, smoothstep, texture, vec2, vec3, vec4 } from '../render/tsl';
+import { gone } from '../render/veil';
+import { Discard, Fn, If, cameraPosition, clamp, cross, dot, float, fwidth, max, mix, normalWorldGeometry, normalize, positionLocal, positionWorld, pow, sin, smoothstep, texture, vec2, vec3, vec4 } from '../render/tsl';
 import { flat } from '../world/scene';
 
 // Panel middles of a classic football: twelve five-sided, twenty six-sided
@@ -10,6 +11,7 @@ for (const a of [-1, 1]) for (const b of [-1, 1]) { for (const c of [-1, 1]) SIX
 const unit = (p: number[]) => { const l = Math.hypot(...p); return p.map((x) => x / l); };
 export function ballMaterial() {
   const node = Fn(() => {
+    If(gone().greaterThan(0.5), () => { Discard(); });
     const P = positionWorld, V = normalize(cameraPosition.sub(P)), Ng: any = normalize(normalWorldGeometry).toVar(), p: any = normalize(positionLocal).toVar();
     // Nearest and next panel: their difference is the distance to the seam
     const a = float(-1).toVar(), b = float(-1).toVar(), five = float(0).toVar(), mid = vec3(0, 1, 0).toVar();

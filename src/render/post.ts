@@ -56,7 +56,7 @@ export class Post {
   out: THREE.RenderTarget | null = null; nudge: [number, number] | null = null; spin = uniform(0);
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
-  private moves = Array.from({ length: 8 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
+  private moves = Array.from({ length: 10 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
   aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
@@ -228,10 +228,15 @@ export class Post {
         const f = lost(gv).toVar(), b = f.y.mul(gl).toVar();
         // Blurred pictures hold no contact shading, so they are darkened to match
         const lum = (q: any) => dot(q, vec3(0.3, 0.6, 0.1)), even = (q: any) => q.mul(mix(0.8, 1, smoothstep(0.2, 1.5, lum(q)))), deep = up2(uv).rgb.toVar();
+        const calm = c.toVar();
         c.assign(mix(c, even(up0(uv).rgb), smoothstep(0.02, 0.2, b)));
         c.assign(mix(c, even(soft), smoothstep(0.12, 0.42, b)));
         c.assign(mix(c, even(deep), smoothstep(0.35, 0.75, b)));
-        c.assign(mix(c, even(gapF(uv)).mul(pow(clamp(lum(deep).div(max(lum(wide), 0.01)), 0.7, 1.35), float(0.45))), f.x.mul(smoothstep(0.35, 1, gl))));
+        // On the ground nothing is guessed: what stood there was never drawn, so the bare paving only loses its detail
+        const low: any = smoothstep(0.02, 0.08, gv.y).mul(smoothstep(-0.06, 0.03, gv.x)).toVar(), fill = even(gapF(uv)).toVar();
+        const floor = even(mix(mix(up0(uv).rgb, soft, smoothstep(0.1, 0.6, b)), deep, smoothstep(0.55, 1, b).mul(0.45)));
+        const wall = fill.mul(pow(clamp(lum(deep).div(max(lum(wide), 0.01)), 0.7, 1.35), float(0.45)));
+        c.assign(mix(mix(c, wall, f.x.mul(smoothstep(0.35, 1, gl))), mix(calm, floor, smoothstep(0, 0.8, b)), low));
       });
 
       const re = W.retina.mul(side).toVar();

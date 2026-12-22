@@ -1,4 +1,4 @@
-import { BI, BONES, finish, normals, rocketbox } from './model.mjs';
+import { BI, BONES, finish, normals, rocketbox, settle } from './model.mjs';
 import { join, pick, push, refit, resize, round, shadeAO, weight } from './compose.mjs';
 import { mask } from './dress.mjs';
 const R = '.tmp/assets/rbx/';
@@ -66,7 +66,7 @@ export function dressed(name, list, at, change, smooth = 1) {
   return kinds(g, Float32Array.from({ length: g.pos.length / 3 }, (_, i) => M[i * 3]));
 }
 export function seller() {
-  const a = rocketbox(R + 'Male_Adult_05'), b = rocketbox(R + 'Male_Adult_08'), head = tag(pick(a, (v, p) => p.kind === 'head'), 'head'), body = pick(b, (v, p) => p.kind === 'body');
+  const a = settle(rocketbox(R + 'Male_Adult_05'), R + 'Male_Adult_05', { frownL: -0.75, frownR: -0.75, browL: -0.7, browR: -0.7, browUp: 0.22, smileL: 0.14, smileR: 0.14 }), b = rocketbox(R + 'Male_Adult_08'), head = tag(pick(a, (v, p) => p.kind === 'head'), 'head'), body = pick(b, (v, p) => p.kind === 'body');
   const ap = apron(body, a.at), hid = pick(body, (v, p, m) => !v.every((i) => ap.under(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]) && weight(m, i, /^(arm|fore|hand|f\d)/) < 0.3)); return dressed('seller', [head, hid, ap, hat(head, a.at)], a.at, (g) => refit(g, resize(a.at, () => 1, 0.96), () => [1, 0.97, 1.03]));
 }
 // Eight years old: shorter limbs, rounder cheeks, a head nearly as big as a grown-up's

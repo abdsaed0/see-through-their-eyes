@@ -1,13 +1,41 @@
 // The grandmother: waits, notices us, her face opens, she waves from wrist and elbow, then the smile grows
 import { BI, Q, V, solve } from './mocap.mjs';
-import { calm, chain, clamp, darts, ease, fingers, gaze, heading, plant, write, yawQ } from './stage.mjs';
-import { hand, lay, palm } from './hands.mjs';
+import { calm, chain, clamp, darts, ease, fingers, gaze, heading, plant, reach, write, yawQ } from './stage.mjs';
+import { along, dir, noise, path, right, swing, watch } from './life.mjs';
+import { gait } from './act-walkers.mjs';
+import { grip, hand, lay, palm, track } from './hands.mjs';
 import { rest } from './touch.mjs';
 import { groundCm } from './street.mjs';
 
 // Left wrist from the chest, finger and palm directions, finger bends
 const LH = [-7.5, -20.5, 16], LF = [0.94, -0.2, 0.2], LN = [0.22, 0.04, -1], LB = [[0.12, 0.16, 0.1], [0.16, 0.18, 0.12], [0.2, 0.2, 0.14], [0.22, 0.2, 0.14]];
 const { GRAN, camera } = await import('../../src/film/timeline.ts');
+// Before she sees us: dry leaves off one pot, then the other, a hand to her back, and home to her place by the door
+const POTS = [[-2.25, 52.8], [-2.25, 53.25]], KEEP = 36.95;
+function garden(at, fr, { box, S, fl }) {
+  const c = box('f_walk_neutral_01', at, 'f'), g0 = gait(at, c, { a: 0, b: c.n - 1 }), legs = /^(thigh|calf|foot|toe)/, names = Object.keys(BI), mean = g0.fr[0].w.map((q0, b) => { const v = [0, 0, 0, 0]; for (const f of g0.fr) { const q = f.w[b], k = q.dot(q0) < 0 ? -1 : 1; v[0] += q.x * k; v[1] += q.y * k; v[2] += q.z * k; v[3] += q.w * k; } return new Q(...v).normalize(); });
+  // Short old steps at an honest pace
+  const small = (w) => w.map((q, b) => (legs.test(names[b]) ? q.clone().slerp(mean[b], 0.42) : q)), g = { ...g0, mean: g0.mean * 0.56, at: (x) => { const f = g0.at(x); return { ...f, w: small(f.w), y: f.y - 0.6 }; } }, n = Math.round(KEEP * 30), base = fr.slice(0, n).map((f) => ({ hip: f.hip.clone(), w: f.w.map((q) => q.clone()) }));
+  const A = [-1.84, 53.16], B = [-1.82, 53.66], hA = -0.86, hB = -0.74, way = path([[0, ...A, 'stop'], [11.2, ...A, 'stop'], [12.6, ...B, 'stop'], [32.1, ...B, 'stop'], [33.2, -1.62, 54.05], [34.6, -1.62, 54.8], [35.7, S.x / 100, -S.z / 100, 'stop'], [40, S.x / 100, -S.z / 100, 'stop']]), GY = GRAN.ry, inv = yawQ(-GY), turnTo = [[0, hA], [11.2, hA], [12.4, hB], [31.7, hB], [32.7, 2.75], [34.7, 2.9], [35.9, GY], [40, GY]], K = (L, t) => { let j = 0; while (j < L.length - 2 && t > L[j + 1][0]) j++; return L[j][1] + (L[j + 1][1] - L[j][1]) * ease(L[j][0], L[j + 1][0], t); };
+  const out = along(at, { place: way, gait: g, still: (i) => { const f = base[Math.min(n - 1, i)]; return { y: f.hip.y - fl - 0.5, w: f.w.map((q) => inv.clone().multiply(q)) }; }, n, phase: 5, face: (t) => K(turnTo, t) }); plant(at, out, groundCm);
+  const sole = out.map((f) => { const P = solve(at, f.w, f.hip); return ['L', 'R'].map((s) => [s, P[BI['foot' + s]].clone(), f.w[BI['foot' + s]].clone(), f.w[BI['toe' + s]].clone()]); });
+  // Down to the leaves and up again, never the same depth twice
+  const bend = [[0, 0.62], [1.6, 0.68], [4.3, 0.6], [5.2, 0.7], [8.6, 0.64], [10.2, 0.08], [11.4, 0.1], [12.8, 0.55], [14.2, 0.68], [17.0, 0.62], [19.6, 0.7], [21.2, -0.05], [24.6, -0.03], [26.0, 0.6], [28.3, 0.68], [30.6, 0.06], [32, 0]], top = (k) => new V(POTS[k][0] * 100, groundCm(POTS[k][0] * 100, -POTS[k][1] * 100), -POTS[k][1] * 100), leaf = (k, x, u, z) => top(k).add(new V(x, u, z)), wob = noise(31), wob2 = noise(44);
+  const down = (h, r = 0) => palm(at, 'R', dir(h).multiplyScalar(0.75).add(new V(0, -0.65, 0)), right(h).multiplyScalar(-1).add(new V(0, -0.5 - r, 0))), P0 = (h, r, u, f) => right(h).multiplyScalar(r).addScaledVector(dir(h), f).add(new V(0, u, 0));
+  const at0 = (i) => out[clamp(i, 0, n - 1)], pot = (t) => (t < 11.5 ? 0 : 1), side = (t, h) => at0(Math.round(t * 30)).hip.clone().add(P0(h, 23, -16, 30)), wr = (p, h) => p.clone().addScaledVector(dir(h), -9).add(new V(0, 10, 0));
+  // Touch, choose, pinch, a short tug, and the leaf goes into the other hand
+  const acts = [[0.9, 6, 47, 4], [3.1, -4, 50, 9], [6.0, 8, 44, 1], [8.0, 0, 51, 6], [13.6, 8, 48, 3], [15.8, -3, 53, 10], [18.4, 10, 46, -4], [20.1, 4, 52, 6], [26.6, 9, 49, 8], [28.6, 0, 47, 0]], keys = [{ t: -1, p: wr(leaf(0, 10, 56, 10), hA), q: down(hA), g: 0.2 }];
+  for (const [t, x, u, z] of acts) { const h = pot(t) ? hB : hA, p = leaf(pot(t), x + 6, u, z + 5), q = down(h, 0.2 * Math.sin(t)), H = at0(Math.round((t + 1.2) * 30)).hip; keys.push({ t: t - 0.35, p: wr(p, h).add(P0(h, 2, 5, -4)), q, g: 0.15 }, { t, p: wr(p, h), q, g: 0.3, stop: true }, { t: t + 0.28, p: wr(p, h).add(new V(1.5, -1, 0)), q, g: 0.75, stop: true }, { t: t + 0.42, p: wr(p, h).add(P0(h, 2, 6, -6)), q, g: 0.8 }, { t: t + 1.0, p: H.clone().add(P0(h, -5, -8, 34)), q: palm(at, 'R', P0(h, -0.6, -0.5, 0.6), P0(h, -0.3, -0.9, 0)), g: 0.75, stop: true }, { t: t + 1.2, p: H.clone().add(P0(h, -5, -9, 34)), q: palm(at, 'R', P0(h, -0.6, -0.5, 0.6), P0(h, -0.3, -0.9, 0)), g: 0.2, stop: true }); }
+  keys.sort((a, b) => a.t - b.t); const R = track(keys), on = (t) => 1 - ease(9.6, 10.5, t) * (1 - ease(12.3, 13.1, t)) - ease(21.1, 22, t) * (1 - ease(25.2, 26, t)) - ease(29.8, 30.8, t), back = (t) => ease(21.4, 22.3, t) * (1 - ease(24.6, 25.4, t));
+  out.forEach((f, i) => { const t = i / 30, h = f.h, b = K(bend, t) + 0.025 * wob(t), ax = right(h).negate(); f.hip.addScaledVector(dir(h), -15 * Math.max(0, b)).add(new V(0, -7 * Math.max(0, b), 0)); swing(f, 'hips', ax, b * 0.45); swing(f, 'spine', ax, b * 0.28); swing(f, 'chest', ax, b * 0.2); swing(f, 'chest2', ax, b * 0.12); swing(f, 'spine', dir(h), 0.03 * wob2(t)); for (const [s, p, q, e] of sole[i]) { reach(at, f.w, solve(at, f.w, f.hip), ['thigh' + s, 'calf' + s, 'foot' + s], p, 0.996); f.w[BI['foot' + s]].copy(q); f.w[BI['toe' + s]].copy(e); } });
+  const loose = base[600].w; out.forEach((f, i) => { const t = i / 30, h = f.h, k = clamp(on(t)), r = R(t), m = ease(30.6, 32, t); if (k > 0) { r.p.x += 0.5 * wob(t * 2); r.p.y += 0.4 * wob2(t * 2.3); hand(at, f, 'R', r.p, r.q, k); grip(at, f, 'R', r.g * k, 0.85); }
+    // The left hand cups what she picked; between pots it lies closed at her waist
+    const P = solve(at, f.w, f.hip), cup = f.hip.clone().add(P0(h, -9, -5 + 0.6 * wob(t), 33)), kL = (1 - m) * (1 - 0.0); hand(at, f, 'L', cup, palm(at, 'L', P0(h, 0.75, -0.1, 0.6), P0(h, 0.1, 0.95, -0.2)), kL); grip(at, f, 'L', 0.5 * kL, 0.8); const B0 = back(t); if (B0 > 0) hand(at, f, 'R', f.hip.clone().add(P0(h, 15, 12, -11)), palm(at, 'R', P0(h, -0.75, -0.35, -0.3), P0(h, -0.25, -0.1, 0.95)), B0); void P; void loose; });
+  const street = new V(60, groundCm(60, -4600) + 110, -4600), sea = new V(260, groundCm(260, -6000) + 60, -6100), L = [[0, leaf(0, 6, 47, 4)]]; for (const [t, x, u, z] of acts) L.push([t - 0.62, leaf(pot(t), x + 4, u, z + 3)], [t + 0.55, (tt, i) => at0(i).hip.clone().add(P0(at0(i).h, -6, 0, 34)), 0.55]); L.push([9.55, leaf(0, 0, 45, 0)], [10.9, leaf(1, 4, 45, 4)], [21.5, sea], [23.2, street], [24.7, leaf(1, 5, 50, 5)], [30.2, (tt, i) => at0(i).hip.clone().add(P0(at0(i).h, -6, 0, 34)), 0.7], [31.5, null], [33.4, new V(-172, fl + 20, -5560)], [34.8, null], [35.6, street]); L.sort((a, b) => a[0] - b[0]);
+  watch(at, out, 0, L, { seed: 7, stiff: 6.5, tilt: 0.6, down: 0.75, up: 0.3 });
+  // The last steps melt into the performance that was already there
+  for (let i = 0; i < n; i++) { const k = ease(35.75 * 30, KEEP * 30 - 1, i), f = out[i], e = base[i]; if (k > 0) { f.hip.lerp(e.hip, k); f.w.forEach((q, b) => q.slerp(e.w[b], k)); } fr[i] = { hip: f.hip, w: f.w }; } return { from: KEEP };
+}
 export function grandmother(at, { box, cmu, O }) {
   const idle = box('f_idle_neutral_03', at, 'f'), idle2 = box('f_idle_neutral_06', at, 'f'), wv = cmu('111_37', at), SEC = 72, N = SEC * 30, S = { x: GRAN.x * 100, z: -GRAN.d * 100 };
   const long = { ...idle2, W: idle2.W.slice(20, 1400), hips: idle2.hips.slice(20, 1400) }; long.n = long.W.length;
@@ -47,13 +75,14 @@ export function grandmother(at, { box, cmu, O }) {
     const tilt = 0.05 * ease(38.4, 40.5, t) + 0.075 * ease(52.6, 55.6, t) + 0.012 * Math.sin(t * 0.8), nod = 0.06 * Math.exp(-(((t - 56.6) / 0.42) ** 2)) + 0.03 * Math.exp(-(((t - 40.3) / 0.3) ** 2)); const fw = new V(0, 0, 1).applyQuaternion(f.w[BI.head]), rt = new V(1, 0, 0).applyQuaternion(f.w[BI.head]), roll = Math.asin(clamp(rt.y, -1, 1)); if (process.env.DBG && i % 60 === 0 && t > 36 && t < 60) console.log(t, 'pitch', (fw.y * 57.3).toFixed(0), 'roll', (roll * 57.3).toFixed(0), 'want', (Math.atan2(ge.y - solve(at, f.w, f.hip)[BI.eyeL].y, Math.hypot(ge.x - f.hip.x, ge.z - f.hip.z)) * 57.3).toFixed(0)); const q = new Q().setFromAxisAngle(fw, tilt - roll * 0.85).multiply(new Q().setFromAxisAngle(rt, nod)); f.w[BI.neck].premultiply(q.clone().slerp(new Q(), 0.6)); f.w[BI.head].premultiply(q); aim(at, f, ge, D(t));
   });
   const foot = plant(at, fr, () => fl + 0.5); fr.forEach((f, i) => { const t = i / 30; let j = 0; while (j < seen.length - 2 && t > seen[j + 1][0]) j++; void f; }); 
+  const busy = garden(at, fr, { box, S, fl, eye, seen });
   // How her face changes, eyes always ahead of the mouth
   const face = fr.map((_, i) => { const t = i / 30, see = ease(37.6, 38.4, t), lift = see * (1 - 0.65 * ease(39.2, 40.6, t)) + 0.25 * ease(52.4, 54, t), eyes = 0.15 + 0.6 * ease(37.9, 39.2, t) + 0.75 * ease(51.6, 54.6, t), mouth = 0.18 + 0.52 * ease(38.1, 39.8, t) + 1.08 * ease(52.2, 56.2, t);
     // The cloth follows the arm a moment later, and its fringe swings on
     const T = t - 0.12, dr = ease(UP0, UP1 + 0.2, T) * (1 - ease(DN0, DN1 + 0.3, T)) * (1 + 0.1 * swing(T)), sw = 0.9 * swing(t - 0.28) + 0.8 * Math.sin((t - UP1) * 5.2) * Math.exp(-Math.max(0, t - UP1) * 1.3) * ease(UP0, UP1, t) + 0.7 * Math.sin((t - DN1) * 5) * Math.exp(-Math.max(0, t - DN1) * 1.2) * ease(DN0, DN1, t) + 0.22 * Math.sin(t * 1.1) + 0.12 * Math.sin(t * 2.6 + 1);
     return [lift, eyes, mouth, dr, sw].map((x) => +x.toFixed(3)); });
-  write(`${O}grandmother.motion.bin`, fr, { start: 0, loops: [[0, 36, 4, 34], [40, 49.5, 42.2, 48.4], [57, 99, 60, 71]], face });
-  return { frames: fr.length, slip: +foot.slip.toFixed(2), hand: solve(at, fr[1320].w, fr[1320].hip)[BI.handR].clone().sub(new V(S.x, fl, S.z)).toArray().map(Math.round) };
+  write(`${O}grandmother.motion.bin`, fr, { start: 0, loops: [[0, 36.9, 1.2, 29.6], [40, 49.5, 42.2, 48.4], [57, 99, 60, 71]], face });
+  return { busy, frames: fr.length, slip: +foot.slip.toFixed(2), hand: solve(at, fr[1320].w, fr[1320].hip)[BI.handR].clone().sub(new V(S.x, fl, S.z)).toArray().map(Math.round) };
 }
 import { PARENT as PAR } from './model.mjs';
 import { aimEyes as aim } from './stage.mjs';

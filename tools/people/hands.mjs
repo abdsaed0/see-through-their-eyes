@@ -39,3 +39,8 @@ export function lay(at, f, s, k, { bend, spread, side: sw = 0, thumb }) {
 // Middle of something round of radius R resting in the closed palm
 export const holdAt = (at, s, R) => { const { F, N } = restPalm(at, s), l = J(at, 'f21' + s).distanceTo(J(at, 'hand' + s)); return F.clone().multiplyScalar(l * 0.98).addScaledVector(N, R + 1.4); };
 export { ease, yawQ };
+// Lets the elbow hang beside the body instead of pointing out; wrist and hand stay where they are
+export function tuck(at, f, s, back, k = 0.7) {
+  const P = solve(at, f.w, f.hip), A = P[BI['arm' + s]], E = P[BI['fore' + s]], W = P[BI['hand' + s]], ax = W.clone().sub(A).normalize(), flat = (v) => v.addScaledVector(ax, -v.dot(ax)), a = flat(E.clone().sub(A)), b = flat(new V(0, -1, 0).addScaledVector(back, 0.45)); if (a.lengthSq() < 1 || b.lengthSq() < 1e-3) return;
+  a.normalize(); b.normalize(); const ang = Math.atan2(a.clone().cross(b).dot(ax), a.dot(b)) * k, q = new Q().setFromAxisAngle(ax, ang); f.w[BI['arm' + s]].premultiply(q); f.w[BI['fore' + s]].premultiply(q);
+}

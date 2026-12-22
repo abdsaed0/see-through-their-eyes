@@ -54,6 +54,9 @@ export function camera(t: number, calm = false, tall = false): Cam {
     pitch: lerp(A[1], B[1], u) + n * 0.0022 * Math.sin(t * 1.37) - 0.0022 * Math.abs(Math.sin(ph)) * v, roll: (0.0032 * Math.sin(ph) + 0.0018 * Math.sin(t * 0.6)) * (calm ? 0 : 1),
   };
 }
+// The eyes lose the ball, search, then glance down as it rolls out: [right, down] from the middle of the picture
+const down = curve([[23.55, 0], [24.3, 0.085], [25.2, 0.1], [26.8, 0.1], [28.2, 0.14], [29.6, 0.14], [31, 0]]), over = curve([[23.55, 0], [24.3, -0.03], [29.6, -0.03], [31, 0]]), aside = curve([[25.6, 0], [27.1, -0.07], [29.6, -0.07], [31, 0]]);
+export const gazeAt = (t: number, tall = false): [number, number] => [0.5 + (tall ? over(t) + aside(t) : (over(t) * 9) / 16), 0.5 + down(t) * (tall ? 9 / 16 : 1)];
 // How far floaters trail behind the gaze
 export function gazeLag(t: number, calm: boolean): [number, number] {
   let y = 0, p = 0, w = 0;
@@ -112,5 +115,6 @@ export function shot(time: number, cut: boolean, heard = false): Shot {
   const E = cut ? 25 : FILM;
   return { t: Math.min(t, 60), weights: w, dissolve, joinAt, prev, cap, capK, end: smooth(E, E + 1.6, time), seg };
 }
-export const EXPLORE: Record<Cond, { cam: number; act?: [number, number] }> = { myopia: { cam: 9.6 }, colour: { cam: 17.6 }, glaucoma: { cam: 23.4, act: [22.05, 27.4] }, retina: { cam: 32.4 }, cataract: { cam: 36.6 }, macula: { cam: 47.4 } };
+export const EXPLORE: Record<Cond, { cam: number; act?: [number, number] }> = { myopia: { cam: 9.6, act: [1.2, 17] }, colour: { cam: 17.6, act: [12, 21.9] }, glaucoma: { cam: 23.4, act: [22.05, 27.4] }, retina: { cam: 32.4, act: [28.4, 38.6] }, cataract: { cam: 36.6, act: [30.8, 41] }, macula: { cam: 47.4 } };
+export const HOME: { cam: number; act: [number, number] } = { cam: 0, act: [0, 14] };
 export { ease, lerp };

@@ -5,6 +5,7 @@ import { facade, shutterLeaf, type Opening } from './build';
 import { ground, groundXZ, STREET_END, type Box, RESTS } from './layout';
 import { bin, fruitStall } from './stall';
 import { props } from './props';
+import { DOOR } from '../film/life';
 
 export const PAL = {
   lime: hex(0xe4ded0), ochre: hex(0xd6b683), rose: hex(0xcfa899), sky: hex(0xaebcbe), sand: hex(0xd9cbb0), clay: hex(0xc4957b), cream: hex(0xe2d5b9),
@@ -33,7 +34,7 @@ export const HOUSES: House[] = [
   { side: 1, d0: 10.4, d1: 18.2, h: 6.9, c: P.lime, seed: 23, off: -0.04, cornice: 'stone', open: [shop(0.9, 2.1, 2.5), win(3.9, 0.95, P.sage), door(5.8, P.sage, 1.1, 2.35), win(1.4, 3.8, P.sage), win(3.9, 3.8, P.sage, 1), win(6.0, 3.75, P.sage, 3)] },
   { side: 1, d0: 18.2, d1: 25.2, h: 5.9, c: P.clay, seed: 24, off: 0.06, cornice: 'plain', open: [door(0.8, P.teal, 1.15, 2.4, true), win(2.9, 1.0, P.teal), shop(4.5, 1.8, 2.35), win(1.0, 3.5, P.teal), win(4.8, 3.5, P.teal, 2)] },
   { side: 1, d0: 25.2, d1: 34.0, h: 3.15, c: P.cream, seed: 25, off: 0.0, cornice: 'tile', open: [win(0.9, 1.0, P.ox, 1, 0.9, 1.2), door(2.9, P.ox, 1.1, 2.2), shop(5.2, 2.1, 2.2)] },
-  { side: 1, d0: 36.4, d1: 42.6, h: 6.1, c: P.sand, seed: 26, off: 0.03, cornice: 'stone', open: [shop(0.8, 1.8, 2.4, true), win(3.6, 1.0, P.bone), win(1.0, 3.6, P.bone), win(3.8, 3.6, P.bone, 2)] },
+  { side: 1, d0: 36.4, d1: 42.6, h: 6.1, c: P.sand, seed: 26, off: 0.03, cornice: 'stone', open: [shop(0.8, 1.8, 2.4, true), win(3.3, 1.0, P.bone, 4), win(1.0, 3.6, P.bone), win(3.8, 3.6, P.bone, 2), { x: DOOR.d0 - 36.4, y: 0.12, w: DOOR.w, h: DOOR.h, kind: 'entry', paint: P.teal }] },
   { side: 1, d0: 42.6, d1: 48.2, h: 2.9, c: P.lime, seed: 27, off: 0.05, cornice: 'plain', open: [win(0.9, 0.95, P.blue, 1, 0.95, 1.2), door(3.2, P.blue, 1.1, 2.15)] },
 ];
 
@@ -77,7 +78,7 @@ export function buildStreet(): StreetData {
     g.grid((u, v) => [(u - 0.5) * 5.2, 0, (0.5 - v) * w], 2, 4, (u, v) => [u * 5, v * w]).pop();
     boxes.push({ min: [Math.min(x, x + h.side * 5.2), y0 - 3, -h.d1], max: [Math.max(x, x + h.side * 5.2), y0 + h.h, -h.d0], c: h.c.map((v) => Math.pow(v, 2.2)) as RGB });
     // Hollow rooms behind shop fronts, with a little lamp light
-    for (const o of h.open) if (o.kind === 'shop') {
+    for (const o of h.open) if (o.kind === 'shop' || o.kind === 'entry') {
       const a = h.d0 + o.x - 0.45, b = a + o.w + 0.9, i0 = x + h.side * 0.0, i1 = x + h.side * 2.3;
       boxes.push({ min: [Math.min(i0, i1), y0 + yLow - 0.2, -b], max: [Math.max(i0, i1), y0 + o.y + o.h + 0.3, -a], c: [-1, 0, 0] });
     }
