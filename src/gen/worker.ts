@@ -2,9 +2,7 @@ import { buildStreet } from '../world/street';
 import type { Box } from '../world/layout';
 import { makeLayer, makeMacro } from './surfaces';
 import { makeField, makeFloaters } from './eyes';
-import { elderHair, elderHead, faceMaps, tearLine } from '../people/elder';
-import { elderBody, hand, person, type Kind } from '../people/body';
-import { elderScarf, printPattern } from '../people/scarf';
+import { printPattern } from '../people/print';
 import { makeSky, type V3 } from './sky';
 import { withLods } from './lod';
 import { bakeVolume } from './volume';
@@ -14,13 +12,6 @@ const tasks = {
   macro: () => makeMacro(),
   floaters: () => makeFloaters(),
   field: () => makeField(),
-  elderHead: () => elderHead(),
-  elderHair: () => ({ strands: elderHair(), tear: tearLine() }),
-  faceMaps: () => faceMaps(),
-  elderScarf: () => elderScarf(),
-  elderBody: () => elderBody(),
-  hand: (a: { age: number; curl: number; tone: V3; step?: number }) => hand(a.age, a.curl, a.tone, a.step),
-  person: (k: Kind) => person(k),
   print: () => printPattern(),
   sky: () => makeSky(),
   street: () => buildStreet(),
@@ -44,7 +35,7 @@ self.onmessage = (e: MessageEvent) => {
   const { id, task, arg } = e.data;
   try {
     const t0 = performance.now(), res = (tasks as any)[task](arg);
-    if (task === 'street') lods(res, 1); else if (/elder|hand|person/.test(task)) lods(res, 100);
+    if (task === 'street') lods(res, 1);
     (self as any).postMessage({ id, res, ms: performance.now() - t0 }, [...buffers(res, new Set())]);
   } catch (err) {
     self.postMessage({ id, err: String((err as Error)?.stack ?? err) });

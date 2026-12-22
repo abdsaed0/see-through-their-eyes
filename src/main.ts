@@ -7,7 +7,7 @@ import '@fontsource/karla/latin-600.css';
 import './app.css';
 import * as THREE from 'three/webgpu';
 import { Player } from './audio/player';
-import { Cast, castTasks } from './film/cast';
+import { Cast, PEOPLE, castTasks } from './film/cast';
 import { CUT, EXPLORE, FILM, GRAN, SEGS, camera, ease, gazeLag, shot } from './film/timeline';
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
@@ -35,14 +35,14 @@ async function boot() {
   const ui = new UI(go, pick, (x) => setSplit(x));
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: q.has('webgl') });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  const pool = new Pool(), TOTAL = LAYERS + 5 + 12 + 7 + 3;
+  const pool = new Pool(), TOTAL = LAYERS + 5 + 1 + PEOPLE + 7 + 3;
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
   pool.onStep = tick;
 
   // People take longest, so they start first
   const marks: Record<string, number> = {}, mark = (n: string) => { marks[n] = Math.round(performance.now() - t0); };
-  const castP = castTasks(pool);
+  const castP = castTasks(pool, () => { extra++; tick(); });
   // Without sound the film still plays on its own clock
   const m0 = performance.now(); let mixMs = 0;
   const mixP = audio.prepare(cutMode).then(() => { mixMs = performance.now() - m0; }, () => {});
@@ -59,7 +59,7 @@ async function boot() {
   scene.add(gulls.group, dust());
   const rt = sceneTarget(4, 4, 4), post = new Post(rt, plain(floaters, EYE), plain(field, 512)), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000);
   const at3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  post.movers = [{ o: cast.gran.by.foreR, c: at3(-3, 10, 3), r: 0.17 }, { o: cast.gran.hand, c: at3(0.5, 6.5, 0.5), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.root, c: at3(0, 0.68, 0), r: 0.62 }];
+  post.movers = [{ o: cast.gran.by.foreR, c: at3(-10, -2, 0), r: 0.17 }, { o: cast.gran.by.handR, c: at3(-8, -2, 0), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.by.hips, c: at3(0, -4, 0), r: 0.68 }, { o: cast.seller.by.handR, c: at3(-8, -2, 0), r: 0.16 }, { o: cast.seller.by.foreR, c: at3(-12, -2, 0), r: 0.18 }, { o: cast.far[0].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[1].by.hips, c: at3(0, 0, 0), r: 0.95 }];
   cam.rotation.order = 'YXZ';
 
   let level = Number(q.get('level') ?? 0), mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
@@ -96,7 +96,7 @@ async function boot() {
   function finish(t: number, am: number, w: Record<Cond, number>, dissolve: number, end: number) {
     for (const k of COND) post.w[k].value = w[k];
     // Attention rests on her face when the centre goes missing
-    v.setFromMatrixPosition(cast.gran.head.matrixWorld); v.y -= 0.02;
+    v.setFromMatrixPosition(cast.face.matrixWorld); v.y -= 0.02;
     const d = v.distanceTo(cam.position); v.project(cam);
     const g = smooth(41, 43.6, t);
     post.gaze.value.set(0.5 + (v.x * 0.5) * g, 0.5 - (v.y * 0.5) * g);
@@ -154,14 +154,14 @@ async function boot() {
   addEventListener('resize', size);
 
   size();
-  tick(); extra = 1; mark('built');
+  tick(); extra++; mark('built');
   cast.pose(0, 0);
-  shadows.bake(renderer, scene); drawScene(0, 0); await renderer.compileAsync(scene, cam); extra = 2; tick();
+  shadows.bake(renderer, scene); drawScene(0, 0); await renderer.compileAsync(scene, cam); extra++; tick();
   const none = Object.fromEntries(COND.map((c) => [c, 0])) as Record<Cond, number>;
   mark('compiled');
   // Warm every pass once so nothing compiles during the walk
   for (const t of [18, 24, 32, 38, 47, 56]) { drawScene(t, t); finish(t, t, { ...none, myopia: 1 }, 0, 0); }
-  await idle(); mark('warm'); await mixP; extra = 3; tick(); mark('mixed');
+  await idle(); mark('warm'); await mixP; extra++; tick(); mark('mixed');
 
   async function idle() { const b = renderer.backend as any; if (b.device) await b.device.queue.onSubmittedWorkDone(); else { const px = new Uint8Array(4); b.gl.readPixels(0, 0, 1, 1, b.gl.RGBA, b.gl.UNSIGNED_BYTE, px); } }
   // Measure real frame cost and choose the sharpest level that holds the frame rate

@@ -1,34 +1,49 @@
 # Progress
 
-**Done**
-- Vite + TypeScript + Three.js r188, WebGPU with WebGL 2 fallback, both played and compared.
-- One street built once from fixed seeds, used by the film, the 30 s cut and Explore.
-- 60 s film, `?cut=30`, `?record=1`, Explore (mouse, touch, arrow keys), mute, reduced motion, pause when hidden.
-- Sound mixed once while loading, so the film clock never slips.
+**Now: realism round, stage 1 (people) finished, waiting for approval. Stage 2 not started.**
 
-**Review feedback**
-1. [x] People rebuilt: proportions, hands, cloth, poses, staging
-2. [x] Fruit and stall: varied fruit, chalk tags, worn crates, dial on the scale
-3. [x] Doors, handles, windows, shutters; dark rooms now have ceilings
-4. [x] Paving, plaster, stains, house numbers; fabric rolls with wound ends
-5. [x] Consistency: 6 moments x 2 quality levels x 6 conditions, identical scene underneath
-6. [x] Close-ups in `screenshots/closeups`
-7. [x] Short sight: near objects sharp, only distance blurs
-8. [x] Glaucoma: patch filled with nearby paving colours, soft irregular edge
-9. [x] Ground contact for every person and object; feet planted
-10. [x] Seller's shirt: loose cloth, no puffed shoulders
-11. [x] Ending: slow reveal at mid distance chosen over the close-up; frown lines gone
+Backup of the version before this round: git tag `before-real-people` on `main`. This work is on branch `real-people`.
 
-**What still looks computer-made**
-- Oranges are a little too round and even; paving corners are slightly regular.
-- Eggplants and the shop interior go very dark.
-- Her cardigan bunches a little stiffly at the upper arm.
-- Scarf lies flat over the ears; brows look drawn on when very close.
-- On slow computers the picture is softer.
+**Stage 1**
+- [x] All code-made people replaced by six photographed-skin models (Microsoft Rocketbox, MIT), reshaped and re-dressed
+- [x] Body movement from motion capture (CMU and Rocketbox), baked to small files
+- [x] Close pictures and clips in `screenshots/people`
+- [x] Sources and licences in `CREDITS.md`
 
-**Next**
-- Try on a real phone, a modern graphics card, Safari and Firefox.
-- Listen to the sound on speakers and headphones.
-- Shorten loading (about 15 to 20 s on the test laptop).
+**Who was compared in the street light**
+- Grandmother: three MakeHuman aged faces, Business_Female_02, Female_Adult_06 with old skin (chosen)
+- Seller: Male_Adult_05 (face chosen), 08 (body chosen), 14, Gardener_Male_01
+- Child: Male_Child_01, Male_Child_02 (chosen), Female_Child_01
+- Walkers: Female_Adult_06, 09, 14; Male_Adult_03, 12, 14, 15; Business_Female_02
 
-**Checks**: `npm run dev`, then `node tools/check.mjs`, `consistency.mjs`, `film.mjs`, `closeups.mjs`, `play.mjs`, `sound.mjs`.
+**Made by hand, not captured**
+- Faces: smile, blinks, eye movement and head tilt are animated here
+- Hands and fingers: guided to the apple, the apron and the wave on top of captured motion
+- The raise of the wave is the captured lowering, played backwards
+- The ball's path is calculated, not simulated
+
+**Changed along the way**
+- One back crate holds red apples instead of lemons, so the seller can reach one
+- The boy wears a mustard shirt
+
+**Tested on the laptop (Intel UHD 620, Chrome)**
+- Full film in real time: no console errors, 44 to 58 fps in 5 s averages, always at the lowest quality level. Target is 60
+- Drawing cost against the old people: about the same at high quality, about 18 ms instead of 15 ms at the lowest level
+- Film, Explore, touch, record, cut and reduced-motion checks pass on the production build
+- WebGL 2 fallback (6 moments) and the 30 s cut in 9:16 (6 moments): no errors
+- One street: identical under all six conditions, same objects at all quality levels. About 1 draw in 100 has a few stray pixels, also with no condition and also in the old version, so the test now counts only differences that repeat
+- Foot slip: 0.02 to 0.1 cm/s standing or kicking, 0.8 to 1.2 cm/s walking. Foot meets ball within 1.6 cm on the frame it moves
+- Loading 13 to 19 s; whole build 25 MB
+
+**Not tested**: real phone, modern graphics card, Safari, Firefox, sound on speakers.
+
+**Weakest now**
+- The grandmother's smile is gentle and her cheeks move little
+- The woman's fringe looks painted very close up
+- The walkers have slightly fixed stares in close-up
+- In 9:16 her shoulder is cut by the left edge in the last seconds
+- Apples, other fruit and the puffy paving (stage 2)
+
+**Rebuild the people**: `node tools/people/build.mjs`, `perform.mjs`; pictures with `portrait.mjs`, `clips.mjs`. Needs the downloaded sources in `.tmp/assets`.
+
+**Checks**: `npm run dev`, then `node tools/check.mjs`, `consistency.mjs`, `perf.mjs`, `play.mjs`.

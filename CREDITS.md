@@ -1,0 +1,45 @@
+# Credits
+
+Every outside asset used in this project, with the licence as read on its source page.
+
+| What | Used for | Source | Licence |
+| --- | --- | --- | --- |
+| Microsoft Rocketbox avatars: Female_Adult_06, 09, 14, Male_Adult_03, 05, 08, 12, 14, Male_Child_02 | Bodies, faces, clothes, hands and photographed skin of all six people (reshaped, combined and recoloured here) | https://github.com/microsoft/Microsoft-Rocketbox | MIT, Copyright (c) 2020 Microsoft |
+| Microsoft Rocketbox animations: f_idle_neutral_03, f_idle_neutral_06, f_walk_neutral_01, m_idle_neutral_02, m_idle_neutral_05, m_idle_look_around_01, m_work_table, m_documents_check, m_run_slow_01, m_run_stop | Waiting, fruit handling, the woman's walk, the boy's jog and stop | https://github.com/microsoft/Microsoft-Rocketbox | MIT, Copyright (c) 2020 Microsoft |
+| CMU Graphics Lab Motion Capture Database: 10_06 (kick), 111_37 (wave), 104_19 and 91_29 (walks) | The kick, the wave, two of the walkers | http://mocap.cs.cmu.edu | Free for all uses; may be copied, changed and redistributed, but the raw data may not be resold |
+| BVH conversion of the CMU data, by Bruce Hahne | File format of the CMU clips | https://github.com/una-dinosauria/cmu-mocap | No restrictions added to the CMU terms |
+| Fabric019 | Wool of the long skirt | https://ambientcg.com/a/Fabric019 | CC0 1.0 |
+| Fabric061 | Linen of the apron | https://ambientcg.com/a/Fabric061 | CC0 1.0 |
+| Wicker010A | Straw of the hat | https://ambientcg.com/a/Wicker010A | CC0 1.0 |
+| Brygada 1918, Karla (via Fontsource) | Lettering | https://fontsource.org | SIL Open Font License 1.1 |
+| three.js | 3D engine | https://github.com/mrdoob/three.js | MIT |
+
+The CMU data was created with funding from NSF EIA-0196217. The data used in this project was obtained from mocap.cs.cmu.edu.
+
+## Looked at but not used
+
+MakeHuman / MPFB bodies and clothes (CC0) were tried for the grandmother; the skin was too soft for a close-up. No clearly CC0 or CC BY scan of an elderly person was found that could be downloaded without an account.
+
+## MIT licence text for Microsoft Rocketbox
+
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

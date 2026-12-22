@@ -1,7 +1,7 @@
 import type { Tasks } from './worker';
 
 // Longest jobs go first so none is left running alone
-const COST: Record<string, number> = { person: 5, elderHead: 5, street: 5, volume: 2, faceMaps: 2, print: 2 };
+const COST: Record<string, number> = { street: 5, volume: 2, print: 2 };
 
 export class Pool {
   private free: Worker[] = [];

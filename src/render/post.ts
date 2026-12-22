@@ -54,7 +54,7 @@ export class Post {
   private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720;
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
-  private moves = Array.from({ length: 4 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
+  private moves = Array.from({ length: 8 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
   aux = target(); auxB = target(); boke = target(); past = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];

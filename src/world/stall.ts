@@ -158,7 +158,9 @@ export function fruitStall(g: Geo, fruit: Geo[], cloth: Geo, signs: Geo, leaf: G
     const t = k ? 0.7 : 0.22, d = d0 + (i + 0.5) * cw;
     g.push().at(front - 0.02 + (back + 0.1 - front) * t, 0.685 + 0.25 * t, -d, r.jit(0.035), 0, -0.226 + r.jit(0.012));
     crate(g, r, 0.49, 0.13, cw - 0.03, true);
-    fruit[i].m = g.m; fill(fruit[i], r, 0.47, cw - 0.05, 0.02, kind, k ? 2 : 3);
+    fruit[i].m = g.m; fill(k && i === 3 ? new Geo() : fruit[i], r, 0.47, cw - 0.05, 0.02, kind, k ? 2 : 3);
+    // Red apples within the seller's reach
+    if (k && i === 3) fill(fruit[i], rng(77), 0.47, cw - 0.05, 0.02, 'red', 2);
     // Vine leaves tucked between the apples
     if (!k && (kind === 'red' || kind === 'green')) for (let q = 0; q < 3; q++) leafAt(leaf, g, r, [r.jit(0.18), 0.19 + r() * 0.012, r.jit(cw / 2 - 0.1)], 0.034);
     g.pop();
