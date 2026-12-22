@@ -32,7 +32,7 @@ export function loadBaked(pool: Pool) {
   const sheets = { stone, plaster, wood, metal, cloth, straw, skin };
   return {
     unpack, print: planes(print), macro: planes(macro), floaters: planes(floaters), field: planes(field), light: unpack(light).then((r) => r.a as { sky: Uint16Array; A: Uint16Array; B: Uint16Array }),
-    street: () => Promise.all([houses, ground, things].map(meshes)).then(([h, g, t]) => ({ chunks: h.chunks, ground: g.ground, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, k === 'fruit' ? v : v[0]])) }) as Omit<StreetData, 'boxes'>),
+    street: () => Promise.all([houses, ground, things].map(meshes)).then(([h, g, t]) => ({ chunks: h.chunks, ground: g.ground, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, /^(fruit|cloth|foliage)$/.test(k) ? v : v[0]])) }) as Omit<StreetData, 'boxes'>),
     layers: () => Promise.all(Object.entries(sheets).map(async ([k, u]) => [LAYER[k as keyof typeof LAYER], await planes(`${u}#${TEX}`)] as const)).then((l) => { const o: Uint8Array<ArrayBuffer>[] = Array(LAYERS); l.forEach(([i, d]) => { o[i] = d; }); return o; }),
     sign: fetch(sign).then((r) => r.blob()).then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })),
   };

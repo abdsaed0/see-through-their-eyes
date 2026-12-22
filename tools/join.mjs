@@ -1,7 +1,7 @@
 // Joins filmed frames with the untouched sound. node tools/join.mjs <film|cut|cut_tall> <from> <to> <out.mp4>
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-const [name, a, b, out] = process.argv.slice(2), dir = `.tmp/frames/${name}`, first = Math.round(a * 30), n = Math.round((b - a) * 30), wav = `.tmp/cache/${name === 'film' ? 'film' : 'cut'}.wav`;
+const [name, a, b, out] = process.argv.slice(2), dir = `${process.env.FRAMES ?? '.tmp/frames'}/${name}`, first = Math.round(a * 30), n = Math.round((b - a) * 30), wav = `.tmp/cache/${name === 'film' ? 'film' : 'cut'}.wav`;
 for (let i = first; i < first + n; i++) if (!fs.existsSync(`${dir}/${String(i).padStart(5, '0')}.png`)) throw new Error(`Frame ${i} is missing`);
 if (!fs.existsSync(wav)) throw new Error('Run node tools/bake.mjs first: it writes the full-quality sound');
 fs.mkdirSync('videos', { recursive: true });

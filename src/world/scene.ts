@@ -44,8 +44,7 @@ export function buildScene(d: Omit<StreetData, 'boxes'>, signTex: THREE.Texture,
   const cloth = flat(surfaceNode({ cloth: true }), { side: THREE.DoubleSide, positionNode: swayNode() });
   d.chunks.forEach((c) => put(c, wall));
   d.ground.forEach((c) => put(c, ground));
-  put(d.cloth, cloth);
-  if (d.foliage.idx.length) put(d.foliage, cloth);
+  [...d.cloth, ...d.foliage].forEach((c) => put(c, cloth));
   if (d.signs.idx.length) {
     const ink = flat(surfaceNode({ alpha: () => texture(signTex, uv()).r.mul(mix(1, smoothstep(0.3, 0.46, texture(T.macro, positionWorld.zy.mul(1.7)).w.add(0.12)), attribute('surf', 'vec4').z.greaterThan(0.1).select(0.85, 0.15))) }), { ...blend });
     put(d.signs, ink, false);

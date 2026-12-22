@@ -37,8 +37,19 @@ export const HOUSES: House[] = [
   { side: 1, d0: 42.6, d1: 48.2, h: 2.9, c: P.lime, seed: 27, off: 0.05, cornice: 'plain', open: [win(0.9, 0.95, P.blue, 1, 0.95, 1.2), door(3.2, P.blue, 1.1, 2.15)] },
 ];
 
-export interface StreetData { chunks: MeshData[]; ground: MeshData[]; cloth: MeshData; signs: MeshData; foliage: MeshData; glass: MeshData; stains: MeshData; contact: MeshData; fruit: Float32Array[]; boxes: Box[] }
+export interface StreetData { chunks: MeshData[]; ground: MeshData[]; cloth: MeshData[]; signs: MeshData; foliage: MeshData[]; glass: MeshData; stains: MeshData; contact: MeshData; fruit: Float32Array[]; boxes: Box[] }
 export const wallX = (side: number, off = 0) => side * (2.62 - off);
+
+// Cuts a long mesh into short stretches of street, so what is out of sight or far away costs little
+function slices(d: MeshData, len: number): MeshData[] {
+  const out = new Map<number, number[]>(), z = (i: number) => d.pos[d.idx[i] * 3 + 2];
+  for (let i = 0; i < d.idx.length; i += 3) { const k = Math.floor(-(z(i) + z(i + 1) + z(i + 2)) / 3 / len); let l = out.get(k); if (!l) out.set(k, (l = [])); l.push(d.idx[i], d.idx[i + 1], d.idx[i + 2]); }
+  return [...out.values()].map((l) => {
+    const at = new Map<number, number>(), from: number[] = [], idx = Uint32Array.from(l, (v) => { let n = at.get(v); if (n === undefined) { n = from.length; at.set(v, n); from.push(v); } return n; });
+    const take = <T extends Float32Array | Uint8Array>(a: T, n: number) => { const o = new (a.constructor as any)(from.length * n) as T; from.forEach((v, i) => { for (let c = 0; c < n; c++) o[i * n + c] = a[v * n + c]; }); return o; };
+    return { pos: take(d.pos, 3), nor: take(d.nor, 3), uv: take(d.uv, 2), col: take(d.col, 4), surf: take(d.surf, 4), idx, ...(d.sway ? { sway: take(d.sway, 2) } : {}) };
+  });
+}
 
 export function buildStreet(): StreetData {
   const chunks: Geo[] = [], grounds: Geo[] = [], cloth = new Geo(), signs = new Geo(), foliage = new Geo(), glass = new Geo(), stains = new Geo(), boxes: Box[] = [];
@@ -81,7 +92,7 @@ export function buildStreet(): StreetData {
   const contact = new Geo();
   for (const [x, d, rx, rd, k] of RESTS) contact.mat('stone', [1, 1, 1]).grid((u, v) => { const X = x + (u * 2 - 1) * rx, Z = -d - (v * 2 - 1) * rd; return [X, groundXZ(X, Z) + 0.007, Z]; }, 4, 4, (u, v) => [u * 2 - 1, v * 2 - 1], { ao: () => k });
   const ok = (a: Geo[]) => a.filter(Boolean).map((g) => g.data());
-  return { chunks: ok(chunks), ground: ok(grounds), cloth: cloth.data(), signs: signs.data(), foliage: foliage.data(), glass: glass.data(), stains: stains.data(), contact: contact.data(), fruit: fruit.map((a) => new Float32Array(a)), boxes };
+  return { chunks: ok(chunks), ground: ok(grounds), cloth: slices(cloth.data(), 6), signs: signs.data(), foliage: slices(foliage.data(), 6), glass: glass.data(), stains: stains.data(), contact: contact.data(), fruit: fruit.map((a) => new Float32Array(a)), boxes };
 }
 
 const STONES: RGB[] = [hex(0x9d9385), hex(0x8b8479), hex(0xa99c88), hex(0x7f7c76), hex(0xb0a08a), hex(0x94897a)];

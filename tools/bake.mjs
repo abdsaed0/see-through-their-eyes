@@ -17,7 +17,7 @@ if (!isMainThread) {
 
 async function main(stamp, sf) {
   const t0 = performance.now(), only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split(','), on = (k) => !only || only.includes(k); fs.mkdirSync(OUT, { recursive: true });
-  const { encode } = await src('gen/pack.ts'), { LAYER } = await src('gen/surfaces.ts'), { SKY_W } = await src('gen/sky.ts'), { VOL } = await src('world/layout.ts'), defl = (b, level) => zlib.deflateRawSync(b, { level });
+  const { encode } = await src('gen/pack.ts'), { LAYER } = await src('gen/surfaces.ts'), { SKY_W } = await src('gen/sky.ts'), { VOL } = await src('world/layout.ts'), { coarser } = await src('gen/lod.ts'), defl = (b, level) => zlib.deflateRawSync(b, { level });
   const free = [], queue = [], wait = new Map(); let n = 0; const pump = () => { while (free.length && queue.length) free.pop().postMessage(queue.shift()); };
   const pool = Array.from({ length: 5 }, () => { const w = new Worker(fileURLToPath(import.meta.url)); w.on('message', (m) => { wait.get(m.id)(m.res); free.push(w); pump(); }); w.on('error', (e) => { console.error(e); process.exit(1); }); free.push(w); return w; });
   const run = (task, arg) => new Promise((ok) => { const id = ++n; wait.set(id, ok); queue.push({ id, task, arg }); pump(); }), sizes = {}, put = (dir, f, b) => { fs.writeFileSync(path.join(dir, f), b); sizes[f] = b.length; };
@@ -39,6 +39,10 @@ async function main(stamp, sf) {
     const cut = (t, off, len) => new T[t](b.buffer.slice(b.byteOffset + 4 + l + off, b.byteOffset + 4 + l + off + len * T[t].BYTES_PER_ELEMENT));
     if (f.endsWith('.motion.bin')) { const q = cut('Int16', info.n * 12, (b.length - 4 - l - info.n * 12) / 2), nb = q.length / info.n; put(PPL, name, encode({ hips: cut('Float32', 0, info.n * 3), q }, { hips: { s: 3, q: 20, d: [3] }, q: { d: [nb] } }, info, defl)); continue; }
     const a = Object.fromEntries(Object.entries(heads).map(([k, [t, off, len]]) => [k, cut(t, off, len)])); a.nor = Float32Array.from(a.nor, (x) => x / 32767);
+    // Simpler versions of each person for a distance; the picture position keeps seams apart
+    const tag = new Uint8Array(a.pos.length / 3 * 4); for (let i = 0; i < tag.length / 4; i++) tag[i * 4] = (Math.floor(a.uv[i * 2] * 16) & 15) | ((Math.floor(a.uv[i * 2 + 1] * 16) & 15) << 4);
+    const lists = [a.idx]; let at = a.idx.length; info.far = [1.1, 2.6].map((cell) => info.groups.map(([s, c, m]) => { const l = coarser(a.pos, a.nor, Uint32Array.from(a.idx.subarray(s, s + c)), cell, tag), g = [at, l.length, m]; lists.push(l); at += l.length; return g; }));
+    const idx = new a.idx.constructor(at); let o = 0; for (const l of lists) { idx.set(l, o); o += l.length; } a.idx = idx;
     put(PPL, name, encode(a, { pos: { s: 3, q: 18, d: [0, 3] }, nor: { s: 3, q: 12, d: [0, 3] }, uv: { s: 2, q: 16, d: [0, 2] }, si: { d: [0, 4] }, sw: { d: [0, 4] }, kind: { d: [0, 4] }, idx: { d: [1, 3] }, '*': { d: [0, 1, 3] } }, info, defl));
   }
   if (on('page')) jobs.push(page(sizes));

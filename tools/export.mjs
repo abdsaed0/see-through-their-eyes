@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const [name = 'film', a = '0', b = '', n = '16'] = process.argv.slice(2), BASE = process.env.BASE ?? 'http://localhost:4173', FPS = 30;
-const tall = name === 'cut_tall', cut = name !== 'film', last = b === '' ? (cut ? 30 : 66) : Number(b), dir = process.env.OUT ?? `.tmp/frames/${name}`;
+const tall = name === 'cut_tall', cut = name !== 'film', last = b === '' ? (cut ? 30 : 66) : Number(b), dir = process.env.OUT ?? `${process.env.FRAMES ?? '.tmp/frames'}/${name}`;
 fs.mkdirSync(dir, { recursive: true });
 const file = (i) => `${dir}/${String(i).padStart(5, '0')}.png`, todo = []; for (let i = Math.round(a * FPS); i < Math.round(last * FPS); i += Number(process.env.STEP ?? 1)) if (!fs.existsSync(file(i))) todo.push(i);
 const br = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });

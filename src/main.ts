@@ -160,7 +160,7 @@ async function boot() {
 
   tick(); extra++; mark('built');
   cast.pose(0, 0);
-  await Promise.all([programs(), asked, ...early, cutMode && post.compileHold(renderer)]); shadows.bake(renderer, scene); extra++; tick();
+  await Promise.all([programs(), asked, ...early, cutMode && post.compileHold(renderer)]); people.forEach((p) => p.root.traverse((o) => { o.frustumCulled = true; })); shadows.bake(renderer, scene); extra++; tick();
   const none = Object.fromEntries(COND.map((c) => [c, 0])) as Record<Cond, number>;
   mark('compiled');
   // Warm every pass once so nothing compiles during the walk

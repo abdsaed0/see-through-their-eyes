@@ -4,12 +4,13 @@ import { bumped, dist, haze, lum, sat, shade } from '../render/light';
 import { T, U } from '../render/env';
 import { flat } from '../world/scene';
 import { LAYER_HERO } from '../render/core';
+import { people } from '../render/lod';
 
 export const hero = <T extends THREE.Object3D>(o: T, cast = true) => { if (cast) o.layers.enable(LAYER_HERO); return o; };
 
 export type Unpack = (url: string) => Promise<{ info: any; a: Record<string, any> }>;
 export interface PartInfo { kind: string; color?: string; normal?: string; spec?: string }
-export interface Pack { name: string; at: number[][]; bones: string[]; parent: number[]; groups: [number, number, number][]; parts: PartInfo[]; morphs: string[]; a: Record<string, any>; tex: Record<string, THREE.Texture> }
+export interface Pack { name: string; at: number[][]; bones: string[]; parent: number[]; groups: [number, number, number][]; far: [number, number, number][][]; parts: PartInfo[]; morphs: string[]; a: Record<string, any>; tex: Record<string, THREE.Texture> }
 
 export async function loadPack(dir: string, name: string, un: Unpack): Promise<Pack> {
   const { info: h, a } = await un(`${dir}/${name}.pack`), tex: Record<string, THREE.Texture> = {};
@@ -85,7 +86,7 @@ export class Actor {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(A.si), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(A.sw, 4, true)); g.setAttribute('kind', new THREE.BufferAttribute(A.kind, 4, true));
     g.setIndex(new THREE.BufferAttribute(A.idx, 1));
     if (p.morphs.length) { g.morphTargetsRelative = true; g.morphAttributes.position = p.morphs.map((m) => new THREE.BufferAttribute(A['m_' + m], 3)); g.morphAttributes.normal = p.morphs.map((m) => new THREE.BufferAttribute(A['n_' + m], 3)); }
-    p.groups.forEach(([s, c, m]) => g.addGroup(s, c, m));
+    people(g, [p.groups, ...p.far].map((l) => l.map(([start, count, materialIndex]) => ({ start, count, materialIndex }))), this.root);
     this.mesh = hero(new THREE.SkinnedMesh(g, p.parts.map(mat)));
     this.body.add(this.mesh); this.mesh.bind(skel, new THREE.Matrix4());
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 90, 0), 160); 

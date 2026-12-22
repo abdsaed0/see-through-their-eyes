@@ -37,7 +37,8 @@ function shape(cell: number, steps: number[]) {
   }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
   g.computeBoundingSphere(); g.userData.far = 3;
-  return levels(g, { lod });
+  // Round skins hide fewer corners, so they may simplify sooner
+  g.userData.far = 4.5; return levels(g, { lod });
 }
 
 // Step 1 draws the fruit in sight, step 2 the ones buried in the pile

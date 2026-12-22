@@ -19,7 +19,7 @@ export function exporter(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE
     for (let i = 0; i < n; i++) {
       const a = 2 * Math.PI * hal(i + 1, 5), q = Math.sqrt((i + 0.5) / n);
       post.nudge = [hal(i + 1, 2) - 0.5, hal(i + 1, 3) - 0.5]; post.spin.value = (i * 5.588238) % 64;
-      leanSun(Math.cos(a) * q, Math.sin(a) * q); shadows.bake(r, scene);
+      leanSun(Math.cos(a) * q, Math.sin(a) * q); if (i % 2 === 0) shadows.bake(r, scene);
       draw((i + 0.5) / n);
       r.setRenderTarget(sum); r.autoClear = i === 0; add.render(r); r.autoClear = true; r.setRenderTarget(null);
       // Let the graphics chip catch up, so the computer stays usable
