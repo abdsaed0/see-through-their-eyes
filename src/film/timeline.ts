@@ -34,7 +34,7 @@ const look: [number, P3][] = [
   [30.2, [-0.9, 1.7, 42]], [32.2, [0.8, 1.8, 46]], [34.2, [-0.1, 1.9, 50]], [37.0, [6.4, 5.5, 56]], [39.8, [8.0, 7.2, 66]], [41.4, [3.4, 3.0, 66]], [43.2, [GRAN.x + 0.05, 1.3, GRAN.d]], [48, [GRAN.x - 0.02, 1.32, GRAN.d]], [56.5, [GRAN.x + 0.07, 1.3, GRAN.d]], [60, [GRAN.x + 0.07, 1.3, GRAN.d]],
 ];
 // Upright screens are narrow, so the eyes follow the ball a little, and keep her whole at the end
-const follow = curve([[22.35, 0], [22.75, 0.026], [23, 0.049], [23.3, 0.057], [23.7, 0.061], [24.2, 0.064], [24.8, 0.068], [25.6, 0.069], [26.4, 0.077], [27, 0.094], [27.4, 0.106], [27.8, 0.118], [28.6, 0.083], [30.2, 0], [50.6, 0], [55.5, -0.105], [60, -0.112]]);
+const follow = curve([[16.6, 0], [18.2, -0.1], [20.2, -0.11], [21.6, 0], [22.35, 0], [22.75, 0.026], [23, 0.049], [23.3, 0.057], [23.7, 0.061], [24.2, 0.064], [24.8, 0.068], [25.6, 0.069], [26.4, 0.077], [27, 0.094], [27.4, 0.106], [27.8, 0.118], [28.6, 0.083], [30.2, 0], [50.6, 0], [55.5, -0.105], [60, -0.112]]);
 const ease = (u: number) => u * u * u * (u * (u * 6 - 15) + 10);
 
 export interface Cam { p: P3; yaw: number; pitch: number; roll: number }
@@ -72,7 +72,7 @@ export const steps = (() => {
 type Win = [number, number, number, number];
 const win = (t: number, [a, b, c, d]: Win) => ease(clamp((t - a) / (b - a))) * ease(clamp((d - t) / (d - c)));
 const FILM_W: Record<Cond, Win> = { myopia: [6.4, 8.8, 12.0, 13.9], colour: [14.7, 16.9, 20.0, 21.9], glaucoma: [21.2, 22.7, 27.9, 29.6], retina: [28.5, 30.6, 33.9, 35.7], cataract: [34.7, 37.6, 40.6, 42.9], macula: [41.7, 43.9, 50.0, 53.4] };
-const CUT_W: Record<Cond, Win> = { myopia: [98, 99, 99, 99.5], colour: [1.1, 2.7, 4.5, 5.2], glaucoma: [4.6, 5.5, 8.5, 9.2], retina: [8.6, 9.5, 12.5, 13.2], cataract: [12.5, 13.6, 16.4, 17.3], macula: [16.5, 17.4, 21.6, 23.8] };
+const CUT_W: Record<Cond, Win> = { myopia: [98, 99, 99, 99.5], colour: [1.1, 2.7, 4.5, 5.2], glaucoma: [4.6, 5.5, 8.5, 9.2], retina: [8.6, 9.5, 12.5, 13.2], cataract: [12.5, 13.6, 16.4, 17.3], macula: [16.85, 17.45, 21.6, 23.8] };
 export const CAPTIONS: Record<Cond, [string, string]> = {
   myopia: ['Short sight', 'Near stays sharp. The distance melts away.'],
   colour: ['Colour blindness', 'Red and green apples look the same.'],
@@ -87,7 +87,10 @@ const CAP_C: Record<Cond, [number, number]> = { myopia: [98, 99], colour: [1.0, 
 // Short cut: cut start, film start
 export const SEGS: [number, number][] = [[0, 16.0], [5, 22.0], [9, 30.2], [13, 37.2], [17, 44.6], [22, 50.6]];
 const JOIN = 0.75;
-export interface Shot { t: number; weights: Record<Cond, number>; dissolve: number; joinAt: number; prev: number; cap: Cond | null; capK: number; end: number }
+// Two shots of the short cut would end mid-turn, so there the gaze settles first
+const REST = [19.8, 0, 0, 39.9, 0, 0];
+export const rest = (t: number, seg: number) => { const L = REST[seg]; return L && t > L - 0.8 ? L - 0.8 * Math.exp((L - 0.8 - t) / 0.8) : t; };
+export interface Shot { t: number; weights: Record<Cond, number>; dissolve: number; joinAt: number; prev: number; cap: Cond | null; capK: number; end: number; seg: number }
 export function shot(time: number, cut: boolean): Shot {
   const w = {} as Record<Cond, number>, W = cut ? CUT_W : FILM_W, C = cut ? CAP_C : CAP_F;
   let cap: Cond | null = null, capK = 0;
@@ -96,15 +99,15 @@ export function shot(time: number, cut: boolean): Shot {
     const [a, b] = C[k], q = smooth(a, a + 0.8, time) * smooth(b, b - 0.7, time);
     if (q > capK) { capK = q; cap = k; }
   }
-  let t = time, dissolve = 0, prev = time, joinAt = -1;
+  let t = time, dissolve = 0, prev = time, joinAt = -1, seg = -1;
   if (cut) {
     let i = SEGS.length - 1;
     while (time < SEGS[i][0]) i--;
-    t = SEGS[i][1] + time - SEGS[i][0];
+    t = SEGS[i][1] + time - SEGS[i][0]; seg = i;
     if (i && time - SEGS[i][0] < JOIN) { joinAt = SEGS[i][0]; dissolve = 1 - ease((time - joinAt) / JOIN); prev = SEGS[i - 1][1] + joinAt - SEGS[i - 1][0]; }
   }
   const E = cut ? 25 : FILM;
-  return { t: Math.min(t, 60), weights: w, dissolve, joinAt, prev, cap, capK, end: smooth(E, E + 1.6, time) };
+  return { t: Math.min(t, 60), weights: w, dissolve, joinAt, prev, cap, capK, end: smooth(E, E + 1.6, time), seg };
 }
 export const EXPLORE: Record<Cond, { cam: number; act?: [number, number] }> = { myopia: { cam: 9.6 }, colour: { cam: 17.6 }, glaucoma: { cam: 23.4, act: [22.05, 27.4] }, retina: { cam: 32.4 }, cataract: { cam: 36.6 }, macula: { cam: 47.4 } };
 export { ease, lerp };

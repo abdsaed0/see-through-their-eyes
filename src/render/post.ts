@@ -57,7 +57,7 @@ export class Post {
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
   private moves = Array.from({ length: 8 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
-  aux = target(); auxB = target(); boke = target(); past = target();
+  aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
   private qAux; private qAuxB; private qDown: THREE.QuadMesh[]; private qUp: THREE.QuadMesh[]; private qBoke; private qFinal; private qPast;
@@ -145,7 +145,7 @@ export class Post {
       return vec4(sum.div(wt), c0);
     })());
 
-    this.qPast = quad(S(screenUV));
+    this.qPast = quad(texture(this.held.texture, screenUV));
 
     // Rebuild a full picture from jittered low-resolution frames
     this.histN = texture(this.hist[0].texture);
@@ -254,9 +254,10 @@ export class Post {
         const m = vec3(dot(c, vec3(0.367322, 0.860646, -0.227968)), dot(c, vec3(0.280085, 0.672501, 0.047413)), dot(c, vec3(-0.01182, 0.04294, 0.968881)));
         c.assign(mix(c, max(m, 0), de));
       });
-      If(this.dissolve.greaterThan(0.001), () => { c.assign(mix(c, PST(uv0).rgb, this.dissolve)); });
       c.mulAssign(this.exposure);
       const o: any = toSRGB(film(c)).toVar();
+      // The finished old picture melts into the new one, so its eyesight stays with it
+      If(this.dissolve.greaterThan(0.001), () => { o.assign(mix(o, PST(uv0).rgb, this.dissolve)); });
       const gn = ign(screenCoordinate.xy.add(mod(floor(this.seed.mul(24)), 61).mul(5.3))).sub(0.5);
       o.addAssign(gn.mul(0.02));
       return vec4(o.mul(this.fade), 1);
@@ -272,7 +273,7 @@ export class Post {
     this.rt.setSize(sw, sh); this.inPx.value.set(1 / sw, 1 / sh); this.outPx.value.set(1 / w, 1 / h);
     this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4)));
     this.views.forEach((v) => (v.value = smooth ? this.hist[0].texture : this.rt.texture));
-    this.past.setSize(w, h);
+    this.past.setSize(w, h); this.held.setSize(w, h);
     // Soft passes need no more pixels than the scene itself had
     const sh2 = Math.min(1, (sw * 1.35) / w), f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * sh2) / k)), Math.max(2, Math.round((h * sh2) / k)));
     f(this.aux, 2); f(this.auxB, 2); f(this.boke, 2);
@@ -280,7 +281,14 @@ export class Post {
     this.px.value.set(1 / this.aux.width, 1 / this.aux.height);
     this.onSize.forEach((g) => g());
   }
-  snapshot(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) { if (this.temporal) this.gather(r, cam); r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null); }
+  // Keeps the finished picture that finish() draws, for a dissolve
+  hold(r: THREE.WebGPURenderer, finish: () => void) { const was = this.out; this.out = this.held; finish(); this.out = was; r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null); }
+  compileHold(r: THREE.WebGPURenderer) { return this.ask(r, (go) => { go(this.qFinal, this.held); go(this.qPast, this.past); }); }
+  private ask(r: THREE.WebGPURenderer, f: (go: (q: THREE.QuadMesh, t: THREE.RenderTarget | null) => void) => void) {
+    const all: Promise<unknown>[] = [];
+    f((q, t) => { r.setRenderTarget(t); q.render({ render: (o: THREE.Object3D, c: THREE.Camera) => { all.push(r.compileAsync(o, c)); } } as unknown as THREE.WebGPURenderer); });
+    r.setRenderTarget(null); return Promise.all(all);
+  }
 
   // Shift the camera by part of a pixel; returns the undo
   jitter(cam: THREE.PerspectiveCamera) {
@@ -312,10 +320,10 @@ export class Post {
 
   // Every pass asked for at once, so the graphics driver can build them side by side
   compile(r: THREE.WebGPURenderer) {
-    const all: Promise<unknown>[] = [], go = (q: THREE.QuadMesh, t: THREE.RenderTarget | null) => { r.setRenderTarget(t); q.render({ render: (o: THREE.Object3D, c: THREE.Camera) => { all.push(r.compileAsync(o, c)); } } as unknown as THREE.WebGPURenderer); };
-    if (this.temporal) go(this.qTemporal, this.hist[0]);
-    go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qPast, this.past); go(this.qFinal, null);
-    r.setRenderTarget(null); return Promise.all(all);
+    return this.ask(r, (go) => {
+      if (this.temporal) go(this.qTemporal, this.hist[0]);
+      go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qFinal, null);
+    });
   }
   render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
     this.aspect.value = cam.aspect;

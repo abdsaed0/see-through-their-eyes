@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const [name = 'film', a = '0', b = '', n = '16'] = process.argv.slice(2), BASE = process.env.BASE ?? 'http://localhost:4173', FPS = 30;
 const tall = name === 'cut_tall', cut = name !== 'film', last = b === '' ? (cut ? 30 : 66) : Number(b), dir = process.env.OUT ?? `.tmp/frames/${name}`;
 fs.mkdirSync(dir, { recursive: true });
-const file = (i) => `${dir}/${String(i).padStart(5, '0')}.png`, todo = []; for (let i = Math.round(a * FPS); i < Math.round(last * FPS); i++) if (!fs.existsSync(file(i))) todo.push(i);
+const file = (i) => `${dir}/${String(i).padStart(5, '0')}.png`, todo = []; for (let i = Math.round(a * FPS); i < Math.round(last * FPS); i += Number(process.env.STEP ?? 1)) if (!fs.existsSync(file(i))) todo.push(i);
 const br = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
 const p = await br.newPage({ viewport: tall ? { width: 540, height: 960 } : { width: 1280, height: 720 }, deviceScaleFactor: tall ? 2 : 1.5 });
 p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.text().slice(0, 300)); }); p.on('pageerror', (e) => console.log(e.message));
@@ -12,6 +12,7 @@ await p.goto(`${BASE}/?record=1&export=1&level=0${cut ? '&cut=30' : ''}`); await
 const err = await p.evaluate('window.__err'); if (err) throw new Error(err);
 const cdp = await p.context().newCDPSession(p), t0 = Date.now(); let done = 0;
 await p.waitForTimeout(1600);
+if (process.env.AT) { todo.length = 0; for (const t of process.env.AT.split(',')) todo.push(Math.round(t * FPS)); }
 for (const i of todo) {
   await p.evaluate(([t, n]) => window.__take(t, n), [i / FPS, Number(n)]);
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

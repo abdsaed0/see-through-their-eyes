@@ -8,7 +8,7 @@ button:focus-visible, .bar:focus-visible { outline: 2px solid var(--ink); outlin
 .layer { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.9s ease; visibility: hidden; }
 .layer.on { opacity: 1; visibility: visible; }
 .layer.on button, .layer.on .hit { pointer-events: auto; }
-.scrim::before { content: ''; position: absolute; inset: auto 0 0 0; height: 46%; background: linear-gradient(to top, rgb(20 17 14 / 0.62), rgb(20 17 14 / 0.3) 45%, transparent); }
+.scrim::before { content: ''; position: absolute; inset: auto 0 0 0; height: 54%; background: linear-gradient(to top, rgb(20 17 14 / 0.6), rgb(20 17 14 / 0.49) 20%, rgb(20 17 14 / 0.31) 40%, rgb(20 17 14 / 0.14) 62%, rgb(20 17 14 / 0.04) 82%, rgb(20 17 14 / 0)); }
 
 .open .in { position: absolute; left: max(6vw, 24px); bottom: max(9vh, 40px); max-width: 34rem; }
 .open::before { height: 70%; }
@@ -32,10 +32,10 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 .tools button { padding: 0.6rem 0; }
 
 .end .in { position: absolute; left: max(6vw, 24px); right: max(6vw, 24px); top: 50%; transform: translateY(-50%); max-width: min(46rem, 50vw); }
-.end { transition-duration: 1.8s; background: linear-gradient(to right, rgb(22 18 15 / 0.78), rgb(22 18 15 / 0.62) 42%, rgb(22 18 15 / 0) 72%); }
+.end { transition-duration: 1.8s; background: linear-gradient(to right, rgb(22 18 15 / 0.78), rgb(22 18 15 / 0.62) 38%, rgb(22 18 15 / 0.32) 54%, rgb(22 18 15 / 0.09) 68%, rgb(22 18 15 / 0) 80%); }
 .end p { margin: 0; }
-.end .big { font: 500 clamp(1.7rem, 3.7vw, 3.1rem) / 1.12 var(--serif); letter-spacing: -0.014em; text-wrap: balance; }
-.end .mid { font: 400 clamp(1.15rem, 2.05vw, 1.68rem) / 1.32 var(--serif); margin-top: 1.05rem; text-wrap: pretty; }
+.end .big { font: 500 clamp(1.7rem, 3.3vw, 3.1rem) / 1.12 var(--serif); letter-spacing: -0.014em; text-wrap: balance; }
+.end .mid { font: 400 clamp(1.15rem, 2.05vw, 1.68rem) / 1.32 var(--serif); margin-top: 1.05rem; max-width: 41vw; text-wrap: balance; }
 .end .sm { font-size: clamp(0.88rem, 1.1vw, 1rem); color: rgb(246 239 226 / 0.82); line-height: 1.55; }
 .end .src { margin-top: 1.7rem; }
 .end .acts { margin-top: 1.7rem; }
@@ -57,8 +57,9 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 .record, .record * { cursor: none !important; }
 .record .tools, .record .acts { display: none; }
 @media (orientation: portrait) {
-  .end { background: linear-gradient(to top, rgb(22 18 15 / 0.86), rgb(22 18 15 / 0.74) 42%, rgb(22 18 15 / 0) 66%); }
+  .end { background: linear-gradient(to top, rgb(22 18 15 / 0.86), rgb(22 18 15 / 0.74) 32%, rgb(22 18 15 / 0.42) 46%, rgb(22 18 15 / 0.13) 58%, rgb(22 18 15 / 0) 70%); }
   .end .in { top: auto; bottom: max(5vh, 28px); transform: none; max-width: none; }
+  .end .mid { max-width: none; }
   .cap { bottom: max(11vh, 60px); }
   .exp .cap { bottom: max(172px, 21vh); }
   .exp .names { gap: 0 1.35rem; }

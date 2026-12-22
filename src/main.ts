@@ -8,7 +8,7 @@ import './app.css';
 import * as THREE from 'three/webgpu';
 import { Player } from './audio/player';
 import { Cast, PEOPLE, castTasks } from './film/cast';
-import { CUT, EXPLORE, FILM, GRAN, SEGS, camera, ease, gazeLag, shot } from './film/timeline';
+import { CUT, EXPLORE, FILM, GRAN, SEGS, camera, type Shot, ease, gazeLag, rest, shot } from './film/timeline';
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
@@ -73,10 +73,11 @@ async function boot() {
   cam.rotation.order = 'YXZ';
 
   const v = new THREE.Vector3(), dir = new THREE.Vector3();
-  let aside = 0;
+  let aside = 0, seg = -1;
   function place(t: number) {
     const c = camera(t, calm, innerHeight > innerWidth);
     cam.position.set(...c.p);
+    const at = rest(t, seg); if (at !== t) { const g = camera(at, calm, innerHeight > innerWidth); c.yaw = g.yaw; c.pitch = g.pitch; }
     // Make room for the closing words beside her
     if (innerWidth >= innerHeight) c.yaw -= aside * 0.25;
     dir.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch));
@@ -107,29 +108,31 @@ async function boot() {
     post.fade.value = 1 - 0.1 * end; post.dissolve.value = dissolve;
     post.render(renderer, cam);
   }
+  // The last picture before a cut
+  function before(s: Shot) { aside = 0; seg = s.seg - 1; drawScene(s.prev, s.prev); finish(s.prev, s.prev, s.weights, 0, 0); }
   // One film frame from playback time alone
   function filmFrame(time: number, cut: boolean) {
     const s = shot(time, cut);
-    if (s.joinAt >= 0 && joinDone !== s.joinAt) { drawScene(s.prev, s.prev); post.snapshot(renderer, cam); joinDone = s.joinAt; }
-    aside = ease(clamp(s.end));
+    if (s.joinAt >= 0 && joinDone !== s.joinAt) { post.hold(renderer, () => before(s)); joinDone = s.joinAt; }
+    aside = ease(clamp(s.end)); seg = s.seg;
     drawScene(s.t, s.t + (s.t >= 60 ? time - (cut ? CUT : FILM) : 0));
     finish(s.t, s.t + Math.max(0, time - (cut ? 200 : FILM)), s.weights, s.dissolve, s.end);
     ui.caption(s);
     return s;
   }
   let loopAt = 0, loopK = 0;
+  const only = () => Object.fromEntries(COND.map((c) => [c, c === cond ? 1 : 0])) as Record<Cond, number>;
   function exploreFrame(dt: number) {
-    aside = 0;
+    aside = 0; seg = -1;
     const e = EXPLORE[cond];
     let act = e.cam;
     if (e.act) {
       loopAt += dt;
-      if (e.act[0] + loopAt > e.act[1]) { drawScene(e.cam, amb, e.act[1]); post.snapshot(renderer, cam); loopAt = 0; loopK = 1; }
+      if (e.act[0] + loopAt > e.act[1]) { post.hold(renderer, () => { drawScene(e.cam, amb, e.act![1]); finish(e.cam, amb, only(), 0, 0); }); loopAt = 0; loopK = 1; }
       act = e.act[0] + loopAt; loopK = Math.max(0, loopK - dt / 0.8);
     } else loopK = 0;
     drawScene(e.cam, amb, act);
-    const w = Object.fromEntries(COND.map((c) => [c, c === cond ? 1 : 0])) as Record<Cond, number>;
-    finish(e.cam, amb, w, loopK, 0);
+    finish(e.cam, amb, only(), loopK, 0);
   }
 
   function setSplit(x: number) { split = clamp(x, 0.02, 0.98); ui.split(split); if (mode === 'explore') post.split.value = split; }
@@ -157,7 +160,7 @@ async function boot() {
 
   tick(); extra++; mark('built');
   cast.pose(0, 0);
-  await Promise.all([programs(), asked, ...early]); shadows.bake(renderer, scene); extra++; tick();
+  await Promise.all([programs(), asked, ...early, cutMode && post.compileHold(renderer)]); shadows.bake(renderer, scene); extra++; tick();
   const none = Object.fromEntries(COND.map((c) => [c, 0])) as Record<Cond, number>;
   mark('compiled');
   // Warm every pass once so nothing compiles during the walk
@@ -198,13 +201,14 @@ async function boot() {
       const s = filmFrame(Math.max(0, clock), cutMode);
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else if (mode === 'explore') exploreFrame(dt);
-    else { aside = 0; drawScene(0, amb, 0); finish(0, amb, none, 0, 0); }
+    else { aside = 0; seg = -1; drawScene(0, amb, 0); finish(0, amb, none, 0, 0); }
     // Step down only when slow for a while; never step up mid-film
     slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
   let paused = false;
   ui.ready();
+  if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
     paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film);
     if (post.temporal) { post.forget(); for (let i = 0; i < 16; i++) filmFrame(time, cut); }
@@ -217,7 +221,7 @@ async function boot() {
     __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, setLevel: (l: number) => { level = l; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, cam); }, __ready: true,
   });
   if (studio) {
-    paused = true; const [{ exporter }] = await Promise.all([import('./film/export'), mixP]), take = exporter(renderer, scene, cam, post, shadows, (t) => { filmFrame(t, cutMode); }), E = (cutMode ? 25 : FILM) + 0.52;
+    paused = true; const [{ exporter }] = await Promise.all([import('./film/export'), mixP]), take = exporter(renderer, scene, cam, post, shadows, (t) => { filmFrame(t, cutMode); }, (t) => { const s = shot(t, cutMode); if (s.joinAt < 0 || joinDone === s.joinAt) return null; joinDone = s.joinAt; return () => before(s); }), E = (cutMode ? 25 : FILM) + 0.52;
     for (const l of [ui.film, ui.end]) l.style.transition = 'none';
     ui.show(ui.film, ui.end); mode = 'film';
     Object.assign(window, { __take: async (t: number, n: number) => { await take(t, n); const s = shot(t, cutMode), e = ease(clamp((t - E) / 1.8)); ui.caption(s); ui.end.style.opacity = String(e); if (e) ui.film.style.opacity = '0'; } });
