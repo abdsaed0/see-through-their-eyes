@@ -77,7 +77,7 @@ async function boot() {
   function place(t: number) {
     const c = camera(t, calm, innerHeight > innerWidth);
     cam.position.set(...c.p);
-    const at = rest(t, seg); if (at !== t) { const g = camera(at, calm, innerHeight > innerWidth); c.yaw = g.yaw; c.pitch = g.pitch; }
+    const at = rest(t, seg); if (at !== t) { const g = camera(at, calm, innerHeight > innerWidth); c.yaw = g.yaw; c.pitch = g.pitch; if (seg === 0) cam.position.set(...g.p); }
     // Make room for the closing words beside her
     if (innerWidth >= innerHeight) c.yaw -= aside * 0.25;
     dir.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch));

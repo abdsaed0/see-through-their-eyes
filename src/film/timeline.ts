@@ -88,7 +88,7 @@ const CAP_C: Record<Cond, [number, number]> = { myopia: [98, 99], colour: [0.8, 
 
 // Short cut: cut start, film start
 export const SEGS: [number, number][] = [[0, 16.0], [5, 22.0], [9, 30.2], [13, 37.2], [17, 44.6], [22, 50.6]];
-export const VIEW = SEGS.map(([c, f], i): [number, number] => (i === 1 ? [c - 0.65, f - 0.65] : [c, f]));
+export const VIEW = SEGS.map(([c, f], i): [number, number] => (i === 1 ? [c - 0.6, f - 0.6] : [c, f]));
 const JOIN = 0.75;
 // Two shots of the short cut would end mid-turn, so there the gaze settles first
 const REST = [19.8, 0, 0, 39.9, 0, 0];
@@ -107,7 +107,7 @@ export function shot(time: number, cut: boolean, heard = false): Shot {
     let i = S.length - 1;
     while (time < S[i][0]) i--;
     t = S[i][1] + time - S[i][0]; seg = i;
-    if (i && time - S[i][0] < JOIN) { joinAt = S[i][0]; dissolve = 1 - ease((time - joinAt) / JOIN); prev = S[i - 1][1] + joinAt - S[i - 1][0]; }
+    if (i && time - S[i][0] < JOIN) { joinAt = S[i][0]; dissolve = (1 - (time - joinAt) / JOIN) ** 1.5; prev = S[i - 1][1] + joinAt - S[i - 1][0]; }
   }
   const E = cut ? 25 : FILM;
   return { t: Math.min(t, 60), weights: w, dissolve, joinAt, prev, cap, capK, end: smooth(E, E + 1.6, time), seg };
