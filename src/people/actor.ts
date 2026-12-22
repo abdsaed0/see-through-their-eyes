@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, abs, attribute, cameraPosition, clamp, dot, float, max, mix, normalWorldGeometry, normalize, positionWorld, pow, sign, sin, smoothstep, texture, uv, vec2, vec3, vec4, uniform } from '../render/tsl';
+import { Fn, If, abs, reflect, attribute, cameraPosition, clamp, dot, float, max, mix, normalWorldGeometry, normalize, positionWorld, pow, sign, sin, smoothstep, texture, uv, vec2, vec3, vec4, uniform } from '../render/tsl';
 import { bumped, dist, haze, lum, sat, shade } from '../render/light';
 import { T, U } from '../render/env';
 import { flat } from '../world/scene';
@@ -57,6 +57,8 @@ function program(key: string, o: Look) {
     // Light passes under skin, so its shade is warm and never black
     col.mulAssign(mix(vec3(1), mix(mix(vec3(1.14, 0.94, 0.88), vec3(1.04, 0.98, 0.95), cool), vec3(1), smoothstep(0.35, 0.9, ao)), skin));
     col.addAssign(alb.mul(pow(float(1).sub(sat(dot(N, V))), 4)).mul(mix(mix(float(0.35), float(0.04), hair), 0.22, skin)).mul(ao));
+    // Moist eyes hold a small soft glint of the open sky
+    If(eye.greaterThan(0.5), () => { const g = dot(reflect(V.negate(), N), normalize(V.add(vec3(0, 0.26, 0)).add(U.sunDir.mul(0.22)))); col.addAssign(vec3(0.95, 0.97, 1).mul(smoothstep(0.978, 0.994, g)).mul(1.1)); });
     return vec4(haze(col, P), dist());
   })();
   programs.set(key, node); return node;

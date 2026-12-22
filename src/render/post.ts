@@ -51,7 +51,9 @@ export class Post {
 
   // Steady picture gathered over several slightly shifted frames
   private hist = [target(), target()]; private flip = 0; private prevVP: any = uniform(new THREE.Matrix4()); private jit = uniform(new THREE.Vector2()); private inPx = uniform(new THREE.Vector2(1, 1)); private outPx = uniform(new THREE.Vector2(1, 1));
-  private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720;
+  private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720; outW = 1280;
+  // Used only by the film export
+  out: THREE.RenderTarget | null = null; nudge: [number, number] | null = null; spin = uniform(0);
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
   private moves = Array.from({ length: 8 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
@@ -67,7 +69,7 @@ export class Post {
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
     this.qAux = quad(Fn(() => {
       const uv = screenUV, d = S(uv).a.toVar(), dir = ray(uv), z = d.div(length(dir)).toVar(), iz = float(1).div(max(z, 0.05)).toVar();
-      const j = ign(floor(screenCoordinate.xy)).toVar(), occ = float(0).toVar();
+      const j = ign(floor(screenCoordinate.xy).add(this.spin)).toVar(), occ = float(0).toVar();
       const invZ = (o: any) => { const u2 = uv.add(o); return length(ray(u2)).div(max(S(u2).a, 0.05)); };
       for (const [rad, wt] of [[0.34, 0.42], [0.08, 0.4]]) {
         const rr = clamp(float(rad).mul(iz).mul(0.5).div(this.tanH.y), 0.004, 0.09).toVar();
@@ -264,7 +266,7 @@ export class Post {
   private onSize: (() => void)[] = [];
   // Scene size, then the size the finished picture is gathered at
   resize(sw: number, sh: number, w = sw, h = sh, smooth = false) {
-    U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.frame = 0; this.keep.value = 0;
+    U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0;
     const n = smooth ? 1 : 4;
     if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); }
     this.rt.setSize(sw, sh); this.inPx.value.set(1 / sw, 1 / sh); this.outPx.value.set(1 / w, 1 / h);
@@ -282,6 +284,7 @@ export class Post {
 
   // Shift the camera by part of a pixel; returns the undo
   jitter(cam: THREE.PerspectiveCamera) {
+    if (this.nudge) { const [x, y] = this.nudge; cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] -= 2 * x * this.inPx.value.x; cam.projectionMatrix.elements[9] += 2 * y * this.inPx.value.y; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); return; }
     if (!this.temporal) return;
     const hal = (i: number, b: number) => { let f = 1, v = 0; while (i > 0) { f /= b; v += f * (i % b); i = Math.floor(i / b); } return v - 0.5; }, i = (this.frame % 24) + 1, x = hal(i, 2), y = hal(i, 3);
     this.jit.value.set(x * this.inPx.value.x, y * this.inPx.value.y);
@@ -325,8 +328,8 @@ export class Post {
     this.qDown.forEach((q, i) => go(q, this.down[i]));
     for (let i = 3; i >= 0; i--) go(this.qUp[i], this.up[i]);
     if (this.w.myopia.value > 0.001 || this.aperture.value > 0) go(this.qBoke, this.boke);
-    r.setRenderTarget(null);
-    this.qFinal.render(r);
+    r.setRenderTarget(this.out);
+    this.qFinal.render(r); r.setRenderTarget(null);
   }
 }
 export { sqrt };
