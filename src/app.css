@@ -1,0 +1,69 @@
+:root { --ink: #f6efe2; --dim: rgb(246 239 226 / 0.72); --serif: 'Brygada 1918', Georgia, serif; --sans: 'Karla', 'Helvetica Neue', sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #1b1a18; color: var(--ink); overflow: hidden; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; opacity: 0; transition: opacity 1.4s ease; }
+.live canvas { opacity: 1; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 2px; }
+button:focus-visible, .bar:focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
+.layer { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.9s ease; visibility: hidden; }
+.layer.on { opacity: 1; visibility: visible; }
+.layer.on button, .layer.on .hit { pointer-events: auto; }
+.scrim::before { content: ''; position: absolute; inset: auto 0 0 0; height: 46%; background: linear-gradient(to top, rgb(20 17 14 / 0.62), rgb(20 17 14 / 0.3) 45%, transparent); }
+
+.open .in { position: absolute; left: max(6vw, 24px); bottom: max(9vh, 40px); max-width: 34rem; }
+.open::before { height: 70%; }
+h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing: -0.018em; margin: 0 0 1.6rem; text-wrap: balance; }
+.acts { display: flex; align-items: center; gap: 1.8rem; min-height: 3rem; }
+.play { background: var(--ink); color: #26211b; padding: 0.82rem 1.5rem 0.86rem; font-weight: 600; font-size: 1.02rem; transition: background 0.25s; }
+.play:hover { background: #fff; }
+.link { font-size: 1.02rem; padding: 0.6rem 0; border-bottom: 1px solid rgb(246 239 226 / 0.45); transition: border-color 0.25s; }
+.link:hover { border-color: var(--ink); }
+.load { width: min(17rem, 60vw); }
+.load p { margin: 0 0 0.7rem; color: var(--dim); font-size: 0.95rem; }
+.load i { display: block; height: 2px; background: rgb(246 239 226 / 0.2); }
+.load b { display: block; height: 100%; width: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform 0.35s ease-out; }
+
+.cap { position: absolute; left: max(6vw, 24px); bottom: max(7.5vh, 34px); right: 24px; }
+.cap h2 { font: 500 clamp(1.55rem, 2.7vw, 2.35rem) / 1.08 var(--serif); margin: 0 0 0.38rem; letter-spacing: -0.008em; }
+.cap p { margin: 0; font-size: clamp(1rem, 1.35vw, 1.16rem); line-height: 1.4; color: rgb(246 239 226 / 0.92); }
+.film { transition: none; }
+.tools { position: fixed; top: max(18px, env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); display: flex; gap: 1.4rem; z-index: 5; font-size: 0.95rem; opacity: 0; transition: opacity 0.5s; pointer-events: none; text-shadow: 0 0 10px rgb(20 17 14 / 0.75), 0 0 2px rgb(20 17 14 / 0.6); }
+.tools.on { opacity: 0.92; pointer-events: auto; }
+.tools button { padding: 0.6rem 0; }
+
+.end .in { position: absolute; left: max(6vw, 24px); right: max(6vw, 24px); top: 50%; transform: translateY(-50%); max-width: min(46rem, 50vw); }
+.end { transition-duration: 1.8s; background: linear-gradient(to right, rgb(22 18 15 / 0.78), rgb(22 18 15 / 0.62) 42%, rgb(22 18 15 / 0) 72%); }
+.end p { margin: 0; }
+.end .big { font: 500 clamp(1.7rem, 3.7vw, 3.1rem) / 1.12 var(--serif); letter-spacing: -0.014em; text-wrap: balance; }
+.end .mid { font: 400 clamp(1.15rem, 2.05vw, 1.68rem) / 1.32 var(--serif); margin-top: 1.05rem; text-wrap: pretty; }
+.end .sm { font-size: clamp(0.88rem, 1.1vw, 1rem); color: rgb(246 239 226 / 0.82); line-height: 1.55; }
+.end .src { margin-top: 1.7rem; }
+.end .acts { margin-top: 1.7rem; }
+
+.exp::after { content: ''; position: absolute; inset: 0 0 auto 0; height: 120px; z-index: -1; background: linear-gradient(to bottom, rgb(20 17 14 / 0.5), transparent); }
+.exp .names { position: absolute; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); display: flex; justify-content: center; flex-wrap: wrap; gap: 0.1rem 1.7rem; padding: 0 20px; }
+.exp .names button { padding: 0.55rem 0 0.42rem; font-size: 1rem; color: var(--dim); border-bottom: 2px solid transparent; transition: color 0.2s, border-color 0.2s; }
+.exp .names button:hover { color: var(--ink); }
+.exp .names button[aria-pressed='true'] { color: var(--ink); border-color: var(--ink); }
+.exp .cap { bottom: max(104px, 14vh); }
+.exp::before { height: 52%; }
+.bar { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+.bar::before { content: ''; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: rgb(250 245 235 / 0.92); box-shadow: 0 0 5px rgb(20 17 14 / 0.45); }
+.bar::after { content: ''; position: absolute; left: 13px; top: 46%; width: 18px; height: 40px; border-radius: 9px; background: #f8f2e6; box-shadow: 0 1px 6px rgb(20 17 14 / 0.4); }
+.side { position: absolute; top: max(22px, env(safe-area-inset-top)); font-size: 0.95rem; white-space: nowrap; text-shadow: 0 0 10px rgb(20 17 14 / 0.8), 0 0 2px rgb(20 17 14 / 0.6); }
+.side.a { transform: translateX(-100%); padding-right: 20px; } .side.b { padding-left: 20px; }
+.back { position: absolute; left: max(20px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); padding: 0.6rem 0; font-size: 0.95rem; text-shadow: 0 0 10px rgb(20 17 14 / 0.75); }
+
+.record, .record * { cursor: none !important; }
+.record .tools, .record .acts { display: none; }
+@media (orientation: portrait) {
+  .end { background: linear-gradient(to top, rgb(22 18 15 / 0.86), rgb(22 18 15 / 0.74) 42%, rgb(22 18 15 / 0) 66%); }
+  .end .in { top: auto; bottom: max(5vh, 28px); transform: none; max-width: none; }
+  .cap { bottom: max(11vh, 60px); }
+  .exp .cap { bottom: max(172px, 21vh); }
+  .exp .names { gap: 0 1.35rem; }
+  .side { top: 4.2rem; }
+  .open .in { bottom: max(12vh, 60px); }
+}
+@media (max-height: 460px) { h1 { margin-bottom: 0.9rem; } .exp .cap { bottom: 78px; } .end .mid { margin-top: 0.6rem; } .end .src, .end .acts { margin-top: 0.8rem; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { transition-duration: 0.01s !important; } }

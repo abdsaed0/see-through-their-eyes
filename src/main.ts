@@ -1,0 +1,209 @@
+import '@fontsource/brygada-1918/latin-400.css';
+import '@fontsource/brygada-1918/latin-400-italic.css';
+import '@fontsource/brygada-1918/latin-500.css';
+import '@fontsource/brygada-1918/latin-600.css';
+import '@fontsource/karla/latin-400.css';
+import '@fontsource/karla/latin-600.css';
+import './app.css';
+import * as THREE from 'three/webgpu';
+import { Player } from './audio/player';
+import { Cast, castTasks } from './film/cast';
+import { CUT, EXPLORE, FILM, GRAN, SEGS, camera, ease, gazeLag, shot } from './film/timeline';
+import { EYE } from './gen/eyes';
+import { clamp, smooth } from './gen/noise';
+import { Pool } from './gen/pool';
+import { LAYERS } from './gen/surfaces';
+import { Shadows } from './render/core';
+import { pickLods } from './render/lod';
+import { SUN_E, T, U, makeTextures, makeVolume, plain } from './render/env';
+import { COND, Post, sceneTarget, type Cond } from './render/post';
+import { UI } from './ui';
+import { Gulls, dust } from './world/air';
+import { VOL, ground } from './world/layout';
+import { buildScene } from './world/scene';
+import { signAtlas } from './world/signs';
+
+const q = new URLSearchParams(location.search), record = q.get('record') === '1', cutMode = q.get('cut') === '30', calm = matchMedia('(prefers-reduced-motion: reduce)').matches && !record;
+// Scene size, finished size; the first two smooth edges by brute force, the rest over time
+const LEVELS = [[1, 1], [0.84, 0.84], [0.72, 1], [0.6, 1], [0.5, 1], [0.42, 0.86], [0.36, 0.72], [0.3, 0.58]];
+type Mode = 'open' | 'film' | 'explore' | 'end';
+
+async function boot() {
+  if (record) document.body.classList.add('record');
+  const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Player();
+  document.body.prepend(canvas);
+  const ui = new UI(go, pick, (x) => setSplit(x));
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: q.has('webgl') });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const pool = new Pool(), TOTAL = LAYERS + 5 + 12 + 7 + 3;
+  let extra = 0;
+  const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
+  pool.onStep = tick;
+
+  // People take longest, so they start first
+  const marks: Record<string, number> = {}, mark = (n: string) => { marks[n] = Math.round(performance.now() - t0); };
+  const castP = castTasks(pool);
+  // Without sound the film still plays on its own clock
+  const m0 = performance.now(); let mixMs = 0;
+  const mixP = audio.prepare(cutMode).then(() => { mixMs = performance.now() - m0; }, () => {});
+  const [layers, macro, sky, street, floaters, field, sign, people] = await Promise.all([
+    Promise.all(Array.from({ length: LAYERS }, (_, i) => pool.run('layer', i))), pool.run('macro'), pool.run('sky'), pool.run('street'), pool.run('floaters'), pool.run('field'), signAtlas(), castP, renderer.init(),
+  ]);
+  mark('made');
+  const SL = 7, parts = await Promise.all(Array.from({ length: SL }, (_, i) => pool.run('volume', { boxes: street.boxes, sky, sun: SUN_E, k0: Math.round((i * VOL.nz) / SL), k1: Math.round(((i + 1) * VOL.nz) / SL) })));
+  const cells = VOL.nx * VOL.ny * 4, A = new Float32Array(cells * VOL.nz), B = new Float32Array(cells * VOL.nz);
+  for (const s of parts) { A.set(s.A, s.k0 * cells); B.set(s.B, s.k0 * cells); }
+  pool.close(); mark('volume');
+  makeTextures(layers, macro, sky, 4); makeVolume(A, B);
+  const shadows = new Shadows(4096, 1024), scene = buildScene(street, sign), cast = new Cast(scene, people), gulls = new Gulls();
+  scene.add(gulls.group, dust());
+  const rt = sceneTarget(4, 4, 4), post = new Post(rt, plain(floaters, EYE), plain(field, 512)), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000);
+  const at3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  post.movers = [{ o: cast.gran.by.foreR, c: at3(-3, 10, 3), r: 0.17 }, { o: cast.gran.hand, c: at3(0.5, 6.5, 0.5), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.root, c: at3(0, 0.68, 0), r: 0.62 }];
+  cam.rotation.order = 'YXZ';
+
+  let level = Number(q.get('level') ?? 0), mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  function size() {
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight, cap = level > 2 && !record ? (level > 5 ? 0.66e6 : level > 4 ? 0.8e6 : 1.0e6) : 2.1e6, k = Math.min(dpr, Math.sqrt(cap / (w * h)));
+    W = Math.round(w * k); H = Math.round(h * k);
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+    const s = Math.min(1, Math.sqrt(1.75e6 / (W * H))), px = (v: number, i: number) => Math.max(64, Math.round(v * s * LEVELS[level][i]));
+    post.resize(px(W, 0), px(H, 0), px(W, 1), px(H, 1), level > 1);
+    const tall = h > w, a = w / h;
+    cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
+  }
+
+  const v = new THREE.Vector3(), dir = new THREE.Vector3();
+  let aside = 0;
+  function place(t: number) {
+    const c = camera(t, calm, innerHeight > innerWidth);
+    cam.position.set(...c.p);
+    // Make room for the closing words beside her
+    if (innerWidth >= innerHeight) c.yaw -= aside * 0.25;
+    dir.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch));
+    cam.up.set(0, 1, 0); cam.lookAt(v.copy(cam.position).add(dir)); cam.rotateZ(c.roll); cam.updateMatrixWorld(true);
+  }
+  function drawScene(t: number, am: number, act = t) {
+    U.time.value = am; U.wind.value = calm ? 0.35 : 1;
+    place(t); cast.pose(t, am, act); gulls.pose(am);
+    pickLods(cam.position, post.outH * (innerHeight > innerWidth ? 0.6 : 1));
+    const [f, s] = cast.focus(t);
+    shadows.focus(renderer, scene, f, s);
+    post.jitter(cam);
+    renderer.setRenderTarget(rt); renderer.render(scene, cam);
+    cam.updateProjectionMatrix();
+  }
+  function finish(t: number, am: number, w: Record<Cond, number>, dissolve: number, end: number) {
+    for (const k of COND) post.w[k].value = w[k];
+    // Attention rests on her face when the centre goes missing
+    v.setFromMatrixPosition(cast.gran.head.matrixWorld); v.y -= 0.02;
+    const d = v.distanceTo(cam.position); v.project(cam);
+    const g = smooth(41, 43.6, t);
+    post.gaze.value.set(0.5 + (v.x * 0.5) * g, 0.5 - (v.y * 0.5) * g);
+    const [lx, ly] = gazeLag(t, calm); post.lag.value.set(0.5 + lx, 0.5 + ly);
+    post.seed.value = am;
+    const near = smooth(44, 53, t);
+    post.focus.value = near > 0 ? d - 0.08 : 30; post.aperture.value = near * 0.014;
+    post.exposure.value = 1.2 - 0.17 * near + 0.1 * smooth(13, 16, t) * smooth(22, 20, t);
+    post.fade.value = 1 - 0.1 * end; post.dissolve.value = dissolve;
+    post.render(renderer, cam);
+  }
+  // One film frame from playback time alone
+  function filmFrame(time: number, cut: boolean) {
+    const s = shot(time, cut);
+    if (s.joinAt >= 0 && joinDone !== s.joinAt) { drawScene(s.prev, s.prev); post.snapshot(renderer, cam); joinDone = s.joinAt; }
+    aside = ease(clamp(s.end));
+    drawScene(s.t, s.t + (s.t >= 60 ? time - (cut ? CUT : FILM) : 0));
+    finish(s.t, s.t + Math.max(0, time - (cut ? 200 : FILM)), s.weights, s.dissolve, s.end);
+    ui.caption(s);
+    return s;
+  }
+  let loopAt = 0, loopK = 0;
+  function exploreFrame(dt: number) {
+    aside = 0;
+    const e = EXPLORE[cond];
+    let act = e.cam;
+    if (e.act) {
+      loopAt += dt;
+      if (e.act[0] + loopAt > e.act[1]) { drawScene(e.cam, amb, e.act[1]); post.snapshot(renderer, cam); loopAt = 0; loopK = 1; }
+      act = e.act[0] + loopAt; loopK = Math.max(0, loopK - dt / 0.8);
+    } else loopK = 0;
+    drawScene(e.cam, amb, act);
+    const w = Object.fromEntries(COND.map((c) => [c, c === cond ? 1 : 0])) as Record<Cond, number>;
+    finish(e.cam, amb, w, loopK, 0);
+  }
+
+  function setSplit(x: number) { split = clamp(x, 0.02, 0.98); ui.split(split); if (mode === 'explore') post.split.value = split; }
+  function pick(c: Cond) { cond = c; loopAt = 0; loopK = 0; ui.condition(c); }
+  function go(a: string) {
+    if (a === 'mute') { audio.mute(!audio.muted); const b = ui.tools.querySelector<HTMLElement>('[data-go=mute]')!; b.textContent = audio.muted ? 'Sound on' : 'Mute'; b.setAttribute('aria-pressed', String(audio.muted)); return; }
+    post.split.value = -1; joinDone = -1;
+    const exit = ui.tools.querySelector<HTMLElement>('[data-go=skip]')!;
+    if (a === 'play' || a === 'again') { mode = 'film'; clock = 0; audio.start(); ui.show(ui.film); } else if (a === 'explore') { mode = 'explore'; audio.stop(); ui.show(ui.exp); pick(cond); setSplit(split); } else { mode = 'open'; audio.stop(); ui.show(ui.open); }
+    exit.hidden = mode !== 'film'; ui.tools.classList.toggle('on', mode === 'film');
+  }
+  addEventListener('keydown', (e) => {
+    if (mode === 'explore') {
+      const i = COND.indexOf(cond);
+      if (e.key === 'ArrowLeft') setSplit(split - 0.02); else if (e.key === 'ArrowRight') setSplit(split + 0.02);
+      else if (e.key === 'ArrowUp') pick(COND[(i + 5) % 6]); else if (e.key === 'ArrowDown') pick(COND[(i + 1) % 6]); else if (e.key === 'Escape') go('home'); else return;
+      e.preventDefault();
+    } else if (e.key === 'm') go('mute'); else if (e.key === 'Escape' && mode !== 'open') go('home');
+  });
+  document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); });
+  addEventListener('resize', size);
+
+  size();
+  tick(); extra = 1; mark('built');
+  cast.pose(0, 0);
+  shadows.bake(renderer, scene); drawScene(0, 0); await renderer.compileAsync(scene, cam); extra = 2; tick();
+  const none = Object.fromEntries(COND.map((c) => [c, 0])) as Record<Cond, number>;
+  mark('compiled');
+  // Warm every pass once so nothing compiles during the walk
+  for (const t of [18, 24, 32, 38, 47, 56]) { drawScene(t, t); finish(t, t, { ...none, myopia: 1 }, 0, 0); }
+  await idle(); mark('warm'); await mixP; extra = 3; tick(); mark('mixed');
+
+  async function idle() { const b = renderer.backend as any; if (b.device) await b.device.queue.onSubmittedWorkDone(); else { const px = new Uint8Array(4); b.gl.readPixels(0, 0, 1, 1, b.gl.RGBA, b.gl.UNSIGNED_BYTE, px); } }
+  // Measure real frame cost and choose the sharpest level that holds the frame rate
+  async function cost() { const N = 5, a = performance.now(); for (let i = 0; i < N; i++) { drawScene(10 + i * 0.1, 10); finish(10, 10, { ...none, myopia: 1 }, 0, 0); } await idle(); return (performance.now() - a) / N; }
+  const first = record || q.has('level') || q.has('t') ? 0 : (await cost(), await cost());
+  if (!record && !q.has('level') && !q.has('t')) for (level = [18, 26, 34, 45].filter((x) => first > x).length; level < LEVELS.length - 1; level++) { size(); if ((await cost()) < 14.5) break; }
+  size();
+
+  let last = performance.now(), slow = 0, seen = 0;
+  function loop(now: number) {
+    requestAnimationFrame(loop);
+    if (document.hidden || paused) { last = now; return; }
+    const raw = (now - last) / 1000, dt = Math.min(raw, 0.1);
+    last = now; amb += dt;
+    if (mode === 'film' || mode === 'end') {
+      const a = audio.time();
+      // Follow the sound gently so frames stay evenly spaced
+      const off = a === null ? 0 : a - clock;
+      clock += Math.abs(off) > 0.4 && a! > 0 ? off : dt * (1 + clamp(off * 0.8, -0.12, 0.12));
+      const s = filmFrame(Math.max(0, clock), cutMode);
+      if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
+    } else if (mode === 'explore') exploreFrame(dt);
+    else { aside = 0; drawScene(0, amb, 0); finish(0, amb, none, 0, 0); }
+    // Step down only when slow for a while; never step up mid-film
+    slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
+    if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
+  }
+  let paused = false;
+  ui.ready();
+  const at = (time: number, cut = cutMode) => {
+    paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film);
+    if (post.temporal) { post.forget(); for (let i = 0; i < 16; i++) filmFrame(time, cut); }
+    const s = filmFrame(time, cut);
+    if (s.end > 0.25) ui.show(ui.end);
+  };
+  Object.assign(window, {
+    __film: { ground, at, camera, shot, SEGS, GRAN, length: cutMode ? CUT : FILM },
+    __info: { ms: Math.round(performance.now() - t0), timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: (renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2', get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
+    __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, setLevel: (l: number) => { level = l; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, cam); }, __ready: true,
+  });
+  if (q.has('t')) at(Number(q.get('t')));
+  else if (record) go('play');
+  requestAnimationFrame((n) => { last = n; loop(n); });
+}
+boot().catch((e) => { console.error(e); (window as any).__err = String(e.stack ?? e); document.querySelector('.load')?.replaceChildren('This device could not draw the street. Try a recent version of Chrome, Edge or Safari.'); });

@@ -1,0 +1,52 @@
+import * as THREE from 'three/webgpu';
+import { T, U } from './env';
+import { SUN } from '../gen/sky';
+
+export const LAYER_STATIC = 1, LAYER_HERO = 2;
+const sun = new THREE.Vector3(...SUN);
+
+function shadowTarget(size: number) {
+  const rt = new THREE.RenderTarget(size, size, { format: THREE.RedFormat, type: THREE.UnsignedByteType, generateMipmaps: false });
+  const d = new THREE.DepthTexture(size, size, THREE.FloatType);
+  d.compareFunction = THREE.LessEqualCompare;
+  d.minFilter = d.magFilter = THREE.LinearFilter;
+  rt.depthTexture = d;
+  return rt;
+}
+
+export class Shadows {
+  still: THREE.RenderTarget; hero: THREE.RenderTarget;
+  private cam = new THREE.OrthographicCamera(); private hcam = new THREE.OrthographicCamera();
+  private mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
+
+  constructor(size: number, heroSize: number) {
+    this.still = shadowTarget(size); this.hero = shadowTarget(heroSize);
+    T.shadow = this.still.depthTexture!; T.hero = this.hero.depthTexture!;
+    U.shadowTexel.value = 1 / size; U.heroTexel.value = 1 / heroSize;
+    this.cam.layers.set(LAYER_STATIC); this.hcam.layers.set(LAYER_HERO);
+  }
+  private aim(cam: THREE.OrthographicCamera, c: THREE.Vector3, w: number, h: number, depth: number, out: { value: THREE.Matrix4 }) {
+    cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2; cam.near = 0; cam.far = depth;
+    cam.position.copy(c).addScaledVector(sun, depth / 2);
+    cam.lookAt(c); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
+    // Own matrix to 0..1 so both backends agree
+    const p = new THREE.Matrix4().set(1 / w, 0, 0, 0.5, 0, -1 / h, 0, 0.5, 0, 0, -1 / depth, 0, 0, 0, 0, 1);
+    out.value.multiplyMatrices(p, cam.matrixWorldInverse);
+  }
+  private draw(r: THREE.WebGPURenderer, s: THREE.Scene, cam: THREE.Camera, rt: THREE.RenderTarget) {
+    const o = s.overrideMaterial, bg = s.background;
+    s.overrideMaterial = this.mat; s.background = null;
+    r.setRenderTarget(rt); r.render(s, cam); r.setRenderTarget(null);
+    s.overrideMaterial = o; s.background = bg;
+  }
+  bake(r: THREE.WebGPURenderer, s: THREE.Scene) {
+    this.aim(this.cam, new THREE.Vector3(0, 0.5, -29), 50, 42, 130, U.shadowM);
+    this.draw(r, s, this.cam, this.still);
+  }
+  focus(r: THREE.WebGPURenderer, s: THREE.Scene, c: THREE.Vector3 | null, size: number) {
+    U.heroOn.value = c ? 1 : 0;
+    if (!c) return;
+    this.aim(this.hcam, c, size, size, 12, U.heroM);
+    this.draw(r, s, this.hcam, this.hero);
+  }
+}
