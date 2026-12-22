@@ -1,5 +1,5 @@
 import {
-  Fn, If, float, vec2, vec3, vec4, uv, attribute, positionWorld, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
+  Fn, If, log2, modelWorldMatrix, float, vec2, vec3, vec4, uv, attribute, positionWorld, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
   cross, dot, normalize, reflect, max, min, pow, exp, clamp, sqrt, abs, int, uniformArray, faceDirection, varying, atan, acos, sin, floor, fract, sign, select, length, step,
 } from './tsl';
 import * as THREE from 'three/webgpu';
@@ -159,6 +159,19 @@ export function surfaceNode(o: SurfOpt = {}) {
       c.assign(c.mul(0.45).add(e.mul(alb).mul(1.5).mul(col.w)).add(U.sunCol.mul(alb).mul(pow(sat(dot(Nn, normalize(U.sunDir.add(V)))), float(8).div(rough.mul(rough))).mul(0.6)).mul(sunShadow(P, Ng))));
     });
     return vec4(haze(c, P), o.alpha ? o.alpha() : dist());
+  })();
+}
+
+// Scanned fruit: real skin colour and relief, lit softly and without a plastic shine
+export function fruitNode(tc: THREE.Texture, tn: THREE.Texture, size: number) {
+  return Fn(() => {
+    const P = positionWorld, V = normalize(cameraPosition.sub(P)), q: N = attribute('fq', 'vec4'), k: N = attribute('fi', 'vec4'), st = uv();
+    const turn = (v: N) => normalize(modelWorldMatrix.mul(vec4(v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2)), 0)).xyz);
+    // Stay inside each scan's own square, however far away
+    const lod = clamp(log2(max(length(dFdx(st)), length(dFdy(st))).mul(size)).sub(0.4), 0, 3.4);
+    const c: N = texture(tc, st).level(lod).rgb, Nn: N = turn((texture(tn, st).level(lod) as N).xyz.mul(2).sub(1)).toVar(), Ng: N = turn(attribute('normal', 'vec3')).toVar();
+    const alb = c.mul(k.y).mul(vec3(k.z.add(1), 1, float(1).sub(k.z))), ao = k.x.mul(mix(0.4, 1, smoothstep(-0.8, 0.35, Nn.y))), bloom = float(1).sub(lum(c)).mul(0.08);
+    return vec4(haze(shade({ P, N: Nn, Ng, V, albedo: alb, rough: sat(k.w.add(bloom)), f0: float(0.035), ao, soft: float(0.1), spec: ao.mul(0.8), shadowOffset: 0.012 }), P), dist());
   })();
 }
 

@@ -27,7 +27,7 @@ export async function loadPack(dir: string, name: string): Promise<Pack> {
   return { ...h, a, tex };
 }
 
-export interface Look { side?: THREE.Side; tint?: (c: any, st: any) => any; alpha?: boolean; rough?: number; bump?: number }
+export interface Look { side?: THREE.Side; tint?: (c: any, st: any) => any; alpha?: boolean; rough?: number; bump?: number; cool?: boolean; hair?: boolean }
 // Photographed skin, cloth and hair under the street's own light
 export function realMaterial(p: Pack, part: PartInfo, o: Look = {}) {
   const C = p.tex[part.color!], Nt = part.normal ? p.tex[part.normal] : null, S = part.spec ? p.tex[part.spec] : null;
@@ -37,16 +37,18 @@ export function realMaterial(p: Pack, part: PartInfo, o: Look = {}) {
     const c: any = texture(C, st).bias(U.mip).toVar(); let alb: any = c.rgb.toVar();
     if (o.alpha) c.a.lessThan(0.4).discard();
     if (o.tint) alb.assign(o.tint(alb, st));
-    const skin = k.x, eye = k.y, ao = mix(k.w, k.w.mul(0.62).add(0.38), skin);
+    // Painted hair is dry and matt, not skin
+    const hair: any = o.hair ? smoothstep(0.16, 0.085, lum(texture(C, st).bias(3).rgb)).mul(k.y.oneMinus()) : float(o.alpha ? 1 : 0), skin = k.x.mul(o.hair ? hair.oneMinus() : float(1)), eye = k.y, ao = mix(k.w, k.w.mul(0.62).add(0.38), skin).mul(k.z.mul(0.62).oneMinus());
     const n: any = Nt ? texture(Nt, st).bias(U.mip).xyz.mul(2).sub(1).toVar() : vec3(0, 0, 1);
     const N: any = bumped(Ng, P, st, n.xy.div(max(n.z, 0.3)).mul(vec2(1, 1)).mul(o.bump ?? 1)).toVar();
     N.assign(normalize(mix(N, Ng, eye)));
     const s = S ? texture(S, st).bias(U.mip).x : float(0.2);
+    alb.mulAssign(mix(vec3(1), vec3(0.84, 0.77, 0.74), k.z));
     const rough = mix(mix(float(o.rough ?? 0.86).sub(s.mul(0.3)), clamp(float(0.6).sub(s.mul(0.35)), 0.34, 0.62), skin), 0.16, eye);
-    const col: any = shade({ P, N, Ng, V, albedo: alb, rough, f0: mix(float(0.035), float(0.028), skin), ao, soft: mix(vec3(0.12), vec3(0.165, 0.1, 0.075), skin), spec: ao.mul(mix(0.6, 1, skin)), shadowOffset: 0.012 }).toVar();
+    const col: any = shade({ P, N, Ng, V, albedo: alb, rough, f0: mix(float(0.035), float(0.028), skin), ao, soft: mix(vec3(0.12), o.cool ? vec3(0.13, 0.112, 0.1) : vec3(0.165, 0.1, 0.075), skin), spec: ao.mul(mix(0.6, 1, skin)).mul(hair.mul(0.9).oneMinus()), shadowOffset: 0.012 }).toVar();
     // Light passes under skin, so its shade is warm and never black
-    col.mulAssign(mix(vec3(1), mix(vec3(1.14, 0.94, 0.88), vec3(1), smoothstep(0.35, 0.9, ao)), skin));
-    col.addAssign(alb.mul(pow(float(1).sub(sat(dot(N, V))), 4)).mul(mix(o.alpha ? 0.04 : 0.35, 0.22, skin)).mul(ao));
+    col.mulAssign(mix(vec3(1), mix(o.cool ? vec3(1.04, 0.98, 0.95) : vec3(1.14, 0.94, 0.88), vec3(1), smoothstep(0.35, 0.9, ao)), skin));
+    col.addAssign(alb.mul(pow(float(1).sub(sat(dot(N, V))), 4)).mul(mix(mix(float(0.35), float(0.04), hair), 0.22, skin)).mul(ao));
     return vec4(haze(col, P), dist());
   })();
   return flat(node, { side: o.side ?? (o.alpha ? THREE.DoubleSide : THREE.FrontSide) });

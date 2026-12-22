@@ -30,6 +30,12 @@ export function grip(at, f, s, g, size = 1, thumb = 1) {
   const d0 = J(at, 'f02' + s).sub(J(at, 'f01' + s)).normalize(), aim = (n, a, b, c) => { const d = J(at, n + s), e = d.sub(J(at, 'f01' + s)); void e; const want = side.clone().multiplyScalar(a).addScaledVector(N, b).addScaledVector(F, c).normalize(); return new Q().setFromUnitVectors(d0, want); };
   f.w[BI['f01' + s]].slerp(H.clone().multiply(aim('f01', 0.72, 0.62, 0.3)), g * thumb); f.w[BI['f02' + s]].slerp(H.clone().multiply(aim('f02', 0.3, 0.8, 0.52)), g * thumb); f.w[BI['f03' + s]].slerp(H.clone().multiply(aim('f03', -0.05, 0.75, 0.66)), g * thumb);
 }
+// Fingers laid out one by one: bend of each joint and spread, measured from a flat palm
+export function lay(at, f, s, k, { bend, spread, side: sw = 0, thumb }) {
+  if (k <= 0) return; const { F, N } = restPalm(at, s), H = f.w[BI['hand' + s]], T = J(at, 'f11' + s).sub(J(at, 'f41' + s)), S = T.addScaledVector(F, -T.dot(F)).normalize();
+  for (let a = 1; a < 5; a++) { const d1 = J(at, `f${a}2${s}`).sub(J(at, `f${a}1${s}`)).normalize(), d2 = J(at, `f${a}3${s}`).sub(J(at, `f${a}2${s}`)).normalize(), d3 = d2.clone().multiplyScalar(1.6).addScaledVector(d1, -0.6).normalize(), an = spread[a] + sw, D = F.clone().multiplyScalar(Math.cos(an)).addScaledVector(S, Math.sin(an)); let sum = 0; [d1, d2, d3].forEach((d, b) => { sum += bend[a][b]; const want = D.clone().multiplyScalar(Math.cos(sum)).addScaledVector(N, Math.sin(sum)).normalize(); f.w[BI[`f${a}${b + 1}${s}`]].slerp(H.clone().multiply(new Q().setFromUnitVectors(d, want)), k); }); }
+  const t1 = J(at, 'f02' + s).sub(J(at, 'f01' + s)).normalize(), t2 = J(at, 'f03' + s).sub(J(at, 'f02' + s)).normalize(); [t1, t2, t2].forEach((d, b) => { const [x, y, z] = thumb[b], want = S.clone().multiplyScalar(x + sw * 0.4).addScaledVector(N, y).addScaledVector(F, z).normalize(); f.w[BI[`f0${b + 1}${s}`]].slerp(H.clone().multiply(new Q().setFromUnitVectors(d, want)), k); });
+}
 // Middle of something round of radius R resting in the closed palm
 export const holdAt = (at, s, R) => { const { F, N } = restPalm(at, s), l = J(at, 'f21' + s).distanceTo(J(at, 'hand' + s)); return F.clone().multiplyScalar(l * 0.98).addScaledVector(N, R + 1.4); };
 export { ease, yawQ };

@@ -15,11 +15,13 @@ import { Pool } from './gen/pool';
 import { LAYERS } from './gen/surfaces';
 import { Shadows } from './render/core';
 import { pickLods } from './render/lod';
+import { loadScans } from './render/scans';
 import { SUN_E, T, U, makeTextures, makeVolume, plain } from './render/env';
 import { COND, Post, sceneTarget, type Cond } from './render/post';
 import { UI } from './ui';
 import { Gulls, dust } from './world/air';
 import { VOL, ground } from './world/layout';
+import { loadFruit } from './world/fruit';
 import { buildScene } from './world/scene';
 import { signAtlas } from './world/signs';
 
@@ -46,14 +48,15 @@ async function boot() {
   // Without sound the film still plays on its own clock
   const m0 = performance.now(); let mixMs = 0;
   const mixP = audio.prepare(cutMode).then(() => { mixMs = performance.now() - m0; }, () => {});
-  const [layers, macro, sky, street, floaters, field, sign, people] = await Promise.all([
-    Promise.all(Array.from({ length: LAYERS }, (_, i) => pool.run('layer', i))), pool.run('macro'), pool.run('sky'), pool.run('street'), pool.run('floaters'), pool.run('field'), signAtlas(), castP, renderer.init(),
+  const [layers, macro, sky, street, floaters, field, sign, people, , , scans] = await Promise.all([
+    Promise.all(Array.from({ length: LAYERS }, (_, i) => pool.run('layer', i))), pool.run('macro'), pool.run('sky'), pool.run('street'), pool.run('floaters'), pool.run('field'), signAtlas(), castP, renderer.init(), loadFruit(), loadScans(),
   ]);
   mark('made');
   const SL = 7, parts = await Promise.all(Array.from({ length: SL }, (_, i) => pool.run('volume', { boxes: street.boxes, sky, sun: SUN_E, k0: Math.round((i * VOL.nz) / SL), k1: Math.round(((i + 1) * VOL.nz) / SL) })));
   const cells = VOL.nx * VOL.ny * 4, A = new Float32Array(cells * VOL.nz), B = new Float32Array(cells * VOL.nz);
   for (const s of parts) { A.set(s.A, s.k0 * cells); B.set(s.B, s.k0 * cells); }
   pool.close(); mark('volume');
+  Object.entries(scans).forEach(([i, a]) => { layers[+i] = a; });
   makeTextures(layers, macro, sky, 4); makeVolume(A, B);
   const shadows = new Shadows(4096, 1024), scene = buildScene(street, sign), cast = new Cast(scene, people), gulls = new Gulls();
   scene.add(gulls.group, dust());

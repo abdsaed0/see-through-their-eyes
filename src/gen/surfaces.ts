@@ -1,6 +1,6 @@
 import { clamp, fbm2, smooth, tile, tileFbm, worley2 } from './noise';
 
-export const TEX = 512;
+export const TEX = 1024;
 export const LAYER = { plaster: 0, stone: 1, wood: 2, cloth: 3, metal: 4, straw: 5, skin: 6, fruit: 7 } as const;
 export const LAYERS = 8;
 

@@ -89,7 +89,7 @@ export function save(m, file, extra = {}) {
   const arrays = { pos: m.pos, nor: m.nor, uv: m.uv, si: m.si, sw: Uint16Array.from(m.sw, (x) => Math.round(x * 65535)), idx: m.pos.length / 3 < 65536 ? Uint16Array.from(m.idx) : m.idx, ...(m.kind ? { kind: m.kind } : {}) };
   arrays.nor = Int16Array.from(m.nor, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 32767));
   // Only the faces the film uses, and only the points that move
-  const USE = m.morphs.includes('joyEyes') ? /^(blink|browUp|joy)/ : /^(blink|smile|browUp)/, use = m.morphs.filter((n) => USE.test(n));
+  const USE = m.morphs.includes('joyEyes') ? /^(blink|browUp|joy|drape|sway)/ : /^(blink|smile|browUp)/, use = m.morphs.filter((n) => USE.test(n));
   use.forEach((n) => { const d = m.morph[m.morphs.indexOf(n)], N = m.morphN?.[m.morphs.indexOf(n)], at = []; for (let v = 0; v < d.length / 3; v++) if (Math.abs(d[v * 3]) + Math.abs(d[v * 3 + 1]) + Math.abs(d[v * 3 + 2]) > 0.002 || (N && Math.abs(N[v * 3]) + Math.abs(N[v * 3 + 1]) + Math.abs(N[v * 3 + 2]) > 0.02)) at.push(v); arrays['x_' + n] = Uint32Array.from(at); arrays['m_' + n] = Int16Array.from(at.flatMap((v) => [0, 1, 2].map((k) => Math.round(d[v * 3 + k] * 2000)))); arrays['n_' + n] = Int16Array.from(at.flatMap((v) => [0, 1, 2].map((k) => Math.round((N ? N[v * 3 + k] : 0) * 16000)))); });
   const head = { name: m.name, at: m.at, groups: m.groups, parts: m.parts.map((p) => ({ ...p })), morphs: use, arrays: {}, ...extra }, chunks = []; let off = 0;
   for (const [k, a] of Object.entries(arrays)) { head.arrays[k] = [a.constructor.name.replace('Array', ''), off, a.length]; const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = (4 - (b.length % 4)) % 4; chunks.push(b, Buffer.alloc(pad)); off += b.length + pad; }

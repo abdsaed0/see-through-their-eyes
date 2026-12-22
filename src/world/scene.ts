@@ -6,6 +6,7 @@ import { T, U } from '../render/env';
 import { contactNode, glassNode, haze, sat, skyLod, stainNode, surfaceNode, swayNode } from '../render/light';
 import { LAYER_STATIC } from '../render/core';
 import { levels } from '../render/lod';
+import { fruitMesh } from './fruit';
 import { SEA_Y } from './layout';
 
 export function toGeometry(d: MeshData) {
@@ -53,6 +54,7 @@ export function buildScene(d: StreetData, signTex: THREE.Texture) {
   put(d.stains, flat(stainNode(), { ...blend }), false).renderOrder = 1;
   put(d.contact, flat(contactNode(), { ...blend, ...lift }), false).renderOrder = 1;
   put(d.glass, flat(glassNode(), { ...blend }), false).renderOrder = 2;
+  d.fruit.forEach((a, cell) => [1, 2].forEach((step) => { const m = fruitMesh(cell, a, step, true); if (m) { m.layers.enable(LAYER_STATIC); scene.add(m); } }));
   scene.add(skyDome(), sea());
   return scene;
 }

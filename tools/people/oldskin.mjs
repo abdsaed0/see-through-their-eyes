@@ -63,6 +63,8 @@ export function oldSkin(her, old, out) {
       const skin = wide[k][q] * 0.62 + (mw[k][q] * [0.98, 1.08, 1.04][k]) * 0.38, base = (skin * (1 - eye) + ml[k][q] * [0.97, 1.06, 1.04][k] * eye) * (1 - lip * 0.75) + (fl[k][q] * 0.45 + ml[k][q] * 0.55) * lip * 0.75;
       const fine = mcW[k][q] / Math.max(12, ml[k][q]), keep = 1 - low * 0.45 * (1 - lip), spots = 1;
       let v = (base * (1 - bw) + skin * bw) * (1 + (fine - 1) * (1.1 * keep) * (1 - bw * 0.4)) * spots * (1 + groovy * [0.07, 0.12, 0.14][k]);
+      // No beard shadow above the lip or at the corners
+      const lipUp = Math.max(inn(cx, cy, 452, 440, 150, 62), 0.7 * inn(cx, cy, 340, 500, 60, 60), 0.7 * inn(cx, cy, 564, 500, 60, 60)) * (1 - lip) * 0.75; v *= 1 + (Math.max(1, (tone[k] * [1.0, 0.99, 0.97][k]) / Math.max(20, wide[k][q])) - 1) * lipUp;
       col[o + k] = Math.max(0, Math.min(255, v * m + hers(k) * (1 - m)));
     }
     const hx = (Hs[q + 1] ?? 0) - (Hs[q - 1] ?? 0), hy = (Hs[q + N] ?? 0) - (Hs[q - N] ?? 0), s = 1 - low * 0.35, dec = (b, i) => b[i] / 127.5 - 1;

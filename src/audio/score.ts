@@ -1,7 +1,8 @@
 import { clamp, rng, smooth } from '../gen/noise';
 import { SEGS, camera, shot, steps, walked } from '../film/timeline';
+import { BOUNCES, HIT, ROLLING, STOP, ballAt, paceAt } from '../film/ball';
 
-const R = rng(314);
+const R = rng(314), B = rng(1849);
 
 // Struck string: stretched partials, each fading at its own rate, plus felt noise
 function note(ctx: BaseAudioContext, midi: number, soft: number) {
@@ -91,9 +92,9 @@ export function score(ctx: BaseAudioContext, out: AudioNode, t0: number, cut: bo
   const white = noise(ctx, 5, 0.9), brown = noise(ctx, 11, 0.035);
   // Footsteps and rolling are hundreds of tiny bursts, so they are drawn straight into one track
   const SR = ctx.sampleRate, dry = ctx.createBuffer(2, len * SR, SR), echo = ctx.createBuffer(2, len * SR, SR), src = [white.getChannelData(0), white.getChannelData(1)], D = [dry.getChannelData(0), dry.getChannelData(1)], E = [echo.getChannelData(0), echo.getChannelData(1)];
-  const burst = (t: number, g: number, o: { f: number; type?: 'bandpass'; q?: number; pan: number; wet: number; dur: number; decay: number }) => {
+  const burst = (t: number, g: number, o: { f: number; type?: 'bandpass'; q?: number; pan: number; wet: number; dur: number; decay: number }, r = R) => {
     const w = (2 * Math.PI * o.f) / SR, band = o.type === 'bandpass', Q = band ? o.q ?? 0.6 : Math.pow(10, (o.q ?? 0.6) / 20), al = Math.sin(w) / (2 * Q), cs = Math.cos(w), a0 = 1 + al, b0 = (band ? al : (1 - cs) / 2) / a0, b1 = band ? 0 : (1 - cs) / a0, b2 = band ? -b0 : b0, a1 = (-2 * cs) / a0, a2 = (1 - al) / a0;
-    const from = Math.floor(R() * 3 * SR), i0 = Math.round(t * SR), n = Math.min(Math.floor(o.dur * SR), D[0].length - i0), z = [0, 0, 0, 0], th = o.pan > 0 ? o.pan * 1.5708 : (o.pan + 1) * 1.5708, c = Math.cos(th), s = Math.sin(th);
+    const from = Math.floor(r() * 3 * SR), i0 = Math.round(t * SR), n = Math.min(Math.floor(o.dur * SR), D[0].length - i0), z = [0, 0, 0, 0], th = o.pan > 0 ? o.pan * 1.5708 : (o.pan + 1) * 1.5708, c = Math.cos(th), s = Math.sin(th);
     for (let i = 0; i < n; i++) {
       const e = g * (i < 0.004 * SR ? i / (0.004 * SR) : Math.exp(-(i / SR - 0.005) / o.decay)), y = [0, 0];
       for (let k = 0; k < 2; k++) { const x = src[k][from + i], v = b0 * x + z[k * 2]; z[k * 2] = b1 * x - a1 * v + z[k * 2 + 1]; z[k * 2 + 1] = b2 * x - a2 * v; y[k] = v * e; }
@@ -134,13 +135,16 @@ export function score(ctx: BaseAudioContext, out: AudioNode, t0: number, cut: bo
     v.gain.setValueAtTime(0.0001, at(t)); v.gain.linearRampToValueAtTime(g, at(t) + 0.003); v.gain.setTargetAtTime(0.0001, at(t) + 0.01, 0.045);
     o.connect(v); v.connect(p); p.connect(bus); const w = ctx.createGain(); w.gain.value = 0.35; p.connect(w); w.connect(wet);
     o.start(at(t)); o.stop(at(t) + 0.5);
-    burst(t, g * 0.35, { f: 900, pan, wet: 0.3, dur: 0.1, decay: 0.014 });
+    burst(t, g * 0.35, { f: 900, pan, wet: 0.3, dur: 0.1, decay: 0.014 }, B);
   };
   const panAt = (t: number, x: number, d: number) => clamp((Math.atan2(x - camera(t).p[0], d - walked(t)) - camera(t).yaw) * 1.4, -0.8, 0.8);
-  for (const [t, g, f] of [[22.25, 0.2, 105], [22.85, 0.085, 125], [23.46, 0.03, 130]]) for (const m of mapped(t, cut)) thud(m, g, f, panAt(t, -1.1 + 1.6 * (t - 22.25), 29.6));
-  for (const m of mapped(22.9, cut)) for (let i = 0; i < 34; i++) {
-    const s = i * 0.105, v = Math.exp(-s * 0.52);
-    if (!cut || m + s < 8.9) burst(m + s + R.jit(0.02), 0.012 * v * R.range(0.5, 1.2), { f: 260 + 420 * v, type: 'bandpass', q: 1.1, pan: panAt(22.9 + s, -1.12 + 3.4 * (1 - Math.exp(-(s + 0.65) * 0.62)), 29.8), wet: 0.12, dur: 0.16, decay: 0.03 });
+  // The ball has its own dice, and the shared ones move on as before, so every other sound stays put
+  for (let i = cut ? 90 : 105; i--; ) R();
+  const ballPan = (t: number) => { const b = ballAt(t); return panAt(t, b[0], -b[2]); };
+  for (const [t, g, f] of [[HIT, 0.2, 105], ...BOUNCES.map((b, i) => [b.t, 0.2 * Math.sqrt(b.h), 125 + i * 5])]) for (const m of mapped(t, cut)) thud(m, g, f, ballPan(t));
+  for (const m of mapped(ROLLING, cut)) for (let i = 0; ROLLING + i * 0.085 < STOP - 0.05; i++) {
+    const s = i * 0.085, v = paceAt(ROLLING + s) / 1.3;
+    if (!cut || m + s < 8.9) burst(m + s + B.jit(0.02), 0.012 * v * B.range(0.5, 1.2), { f: 260 + 420 * v, type: 'bandpass', q: 1.1, pan: ballPan(ROLLING + s), wet: 0.12, dur: 0.16, decay: 0.03 }, B);
   }
 
   // Gulls: very far, almost all echo

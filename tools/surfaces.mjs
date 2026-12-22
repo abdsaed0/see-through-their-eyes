@@ -1,0 +1,14 @@
+// node tools/surfaces.mjs ; scanned stone, plaster, wood and metal turned into the street's own surface sheets (slope x, slope y, tone, pits), four grey planes per sheet
+import { execFileSync } from 'node:child_process'; import fs from 'node:fs';
+const D = '.tmp/assets/mat/src/', T = 1024, cl = (x) => Math.min(1, Math.max(0, x));
+const img = (f, vf = '') => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', `${vf}scale=${T}:${T}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
+const blur = (a, r) => { const o = new Float32Array(a.length), t = new Float32Array(a.length), n = 2 * r + 1; for (let y = 0; y < T; y++) { let s = 0; for (let k = -r; k <= r; k++) s += a[y * T + ((k + T) % T)]; for (let x = 0; x < T; x++) { t[y * T + x] = s / n; s += a[y * T + ((x + r + 1) % T)] - a[y * T + ((x - r + T) % T)]; } } for (let x = 0; x < T; x++) { let s = 0; for (let k = -r; k <= r; k++) s += t[((k + T) % T) * T + x]; for (let y = 0; y < T; y++) { o[y * T + x] = s / n; s += t[((y + r + 1) % T) * T + x] - t[((y - r + T) % T) * T + x]; } } return o; };
+const stat = (a) => { let m = 0; for (const x of a) m += x; m /= a.length; let v = 0; for (const x of a) v += (x - m) ** 2; return [m, Math.sqrt(v / a.length)]; };
+const LIST = { stone: ['rock_surface', { n: 1.5, tone: 0.17, wide: 90, pit: 1 }], plaster: ['white_plaster_02', { n: 1.5, tone: 0.15, wide: 120, pit: 1 }], wood: ['rough_wood', { n: 1, tone: 0.2, wide: 160, pit: 1 }], metal: ['metal_plate_02', { n: 1, tone: 0.16, wide: 60, pit: 0.8 }] };
+for (const [name, [src, o]] of Object.entries(LIST)) {
+  const c = img(`${D}${src}/diff.jpg`), n = img(`${D}${src}/nor.jpg`), h = img(`${D}${src}/disp.jpg`), L = new Float32Array(T * T), H = new Float32Array(T * T); for (let i = 0; i < T * T; i++) { L[i] = Math.log(0.02 + Math.pow((c[i * 3] * 0.3 + c[i * 3 + 1] * 0.59 + c[i * 3 + 2] * 0.11) / 255, 2.2)); H[i] = h[i * 3] / 255; }
+  // Broad stains are the street's own job, so only the finer tone stays
+  const Lb = blur(blur(L, o.wide), o.wide), Hb = blur(blur(H, 14), 14); for (let i = 0; i < T * T; i++) { L[i] -= Lb[i]; H[i] -= Hb[i]; } const [lm, ls] = stat(L), [hm, hs] = stat(H), out = Buffer.alloc(T * T * 4); let pits = 0;
+  for (let i = 0; i < T * T; i++) { const nx = (n[i * 3] / 127.5 - 1) * o.n, ny = -(n[i * 3 + 1] / 127.5 - 1) * o.n, d = -(H[i] - hm) / hs, p = cl((d - 1.5) / 2.2) * o.pit; pits += p; out[i] = cl(nx * 0.5 + 0.5) * 255; out[T * T + i] = cl(ny * 0.5 + 0.5) * 255; out[2 * T * T + i] = cl(0.5 + ((L[i] - lm) / ls) * o.tone) * 255; out[3 * T * T + i] = p * 255; }
+  fs.mkdirSync('src/baked', { recursive: true }); execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${T}x${T * 4}`, '-i', '-', '-c:v', 'libwebp', '-quality', '84', `src/baked/scan_${name}.webp`], { input: out, maxBuffer: 1 << 28 }); console.log(name, src, 'pits', (pits / T / T).toFixed(3), fs.statSync(`src/baked/scan_${name}.webp`).size);
+}

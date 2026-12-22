@@ -1,47 +1,24 @@
 import { clamp, rng, smooth, vnoise3, type Rng } from '../gen/noise';
 import { Geo, hex, mixc, tint, type RGB } from '../gen/geo';
+import { FRUIT } from '../baked/fruit';
 import type { V3 } from '../gen/sky';
 import { ground, type Box, rest } from './layout';
 
 export const STALL = { d0: 17.7, d1: 21.3, front: -1.12, back: -2.3 };
-// Chosen so both land on nearly the same colour under deuteranopia
-export const APPLE_RED = hex(0xb5262a), APPLE_GREEN = hex(0x6f8f24);
 
-export function apple(g: Geo, r: Rng, R: number, red: boolean, seg = 18) {
-  const base = red ? APPLE_RED : APPLE_GREEN, seed = r() * 99, k = r.range(0.86, 1.1), blush = r(), sun = r() * 6.28, lean = r.jit(0.16), sq = r.range(0.86, 1.0), wide = r.range(0.0, 0.1);
-  const bruise = r() < 0.4 ? [r() * 6.28, r.range(0.3, 0.75), r.range(0.16, 0.3)] : null, rows = Math.round(seg * 0.62);
-  const prof = (v: number): [number, number] => {
-    // v runs from the blossom end to the stem end
-    const a = (v - 0.5) * Math.PI, c = Math.cos(a), s = Math.sin(a);
-    const dimple = (s > 0 ? 0.32 : 0.17) * Math.exp(-Math.pow(c / (s > 0 ? 0.32 : 0.26), 2));
-    return [R * c * (1 + wide * s + 0.03 * s), R * sq * (s * 0.98 - Math.sign(s) * dimple)];
-  };
-  g.mat('fruit', base, 0.3, 0, 0);
-  g.grid((u, v) => {
-    const [q, y] = prof(v), t = u * Math.PI * 2, lob = 1 + 0.03 * Math.cos(t * 5 + seed) * smooth(0.55, 0, v) + 0.022 * Math.sin(t + seed) + 0.018 * Math.sin(t * 2 + seed * 2);
-    return [Math.sin(t) * q * lob + lean * y * 0.35, y * (1 + 0.05 * Math.sin(t + seed * 3)), Math.cos(t) * q * lob];
-  }, seg, rows, (u, v) => [u * 0.24 + seed, v * 0.12], {
-    col: (u, v) => {
-      const t = u * 6.28318, st = vnoise3(Math.sin(t) * 2.4 + seed, v * 1.4, Math.cos(t) * 2.4, 3), top = smooth(0.84, 0.97, v), face = 0.5 + 0.5 * Math.cos(t - sun);
-      // The side that met the sun is deeper; the stem hollow turns russet
-      let c = red ? mixc(base, hex(0xcf7a35), clamp((1 - face) * 0.5 * blush + st * 0.3 - 0.08)) : mixc(base, hex(0xa9ad45), clamp(face * 0.55 * blush + st * 0.3));
-      c = mixc(c, red ? hex(0x9a7a35) : hex(0x83803a), top * 0.8);
-      if (v < 0.05) c = mixc(c, hex(0x3f3420), 0.7);
-      if (bruise) { const d = Math.sqrt((Math.sin((t - bruise[0]) / 2) * 2 * Math.cos((v - 0.5) * 3)) ** 2 + ((v - bruise[1]) * 3) ** 2); c = mixc(c, hex(0x6b4a26), 0.42 * smooth(bruise[2], bruise[2] * 0.4, d)); }
-      return tint(c, k * (1 + st * 0.06));
-    },
-    ao: (_, v) => 0.62 + 0.38 * smooth(0.05, 0.4, v) - 0.42 * smooth(0.92, 1, v),
-  });
-  const bx = r.jit(0.3), bz = r.jit(0.3), hy = R * sq * 0.6;
-  g.mat('wood', hex(0x4a3422), 0.85, 0.1).tube([[lean * hy * 0.35, hy, 0], [lean * hy * 0.35 + bx * R * 0.12, hy + R * 0.32, bz * R * 0.12], [lean * hy * 0.35 + bx * R * 0.5, hy + R * r.range(0.5, 0.72), bz * R * 0.5]], (t) => R * (0.034 + 0.026 * t * t), 5, true);
-}
-
-function round(g: Geo, r: Rng, R: number, c: RGB, squash = 0.94, long = 1, rough = 0.5, smoothBump = 0.55) {
-  g.mat('skin', tint(c, r.range(0.84, 1.1), r.jit(0.06)), rough, 0.0, smoothBump);
-  g.lathe(Array.from({ length: 11 }, (_, i) => {
-    const a = (i / 10 - 0.5) * Math.PI, nip = i > 8 ? long - 1 : 0;
-    return [Math.max(0.0004, Math.cos(a) * R), Math.sin(a) * R * squash * (long + nip * 0.5)] as [number, number];
-  }), 14, 0.02, r() * 9);
+export type Fruit = 'red' | 'green' | 'orange' | 'lemon' | 'pomegranate' | 'onion' | 'kiwi' | 'pear';
+// One list per scan: place, size, turn, shade, tint, warmth, roughness
+export type Bin = number[][];
+export const bin = (): Bin => Array.from({ length: FRUIT.cols * FRUIT.rows }, () => []);
+const SKIN: Record<Fruit, number> = { red: 0.42, green: 0.44, orange: 0.6, lemon: 0.58, pomegranate: 0.52, onion: 0.55, kiwi: 0.92, pear: 0.58 };
+export function lay(b: Bin, g: Geo, r: Rng, kind: Fruit, s: number, deep: boolean, pickOne?: number) {
+  const m = g.m, of = FRUIT.kinds[kind], cell = pickOne ?? r.pick(of), T0 = m[0] + m[4] + m[8]; let q: number[];
+  if (T0 > 0) { const k = Math.sqrt(T0 + 1) * 2; q = [(m[5] - m[7]) / k, (m[6] - m[2]) / k, (m[1] - m[3]) / k, k / 4]; } else if (m[0] > m[4] && m[0] > m[8]) { const k = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2; q = [k / 4, (m[3] + m[1]) / k, (m[6] + m[2]) / k, (m[5] - m[7]) / k]; } else if (m[4] > m[8]) { const k = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2; q = [(m[3] + m[1]) / k, k / 4, (m[7] + m[5]) / k, (m[6] - m[2]) / k]; } else { const k = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2; q = [(m[6] + m[2]) / k, (m[7] + m[5]) / k, k / 4, (m[1] - m[3]) / k]; }
+  b[cell].push(m[9], m[10], m[11], s, ...q, deep ? 0.5 : 1, r.range(0.86, 1.1), r.jit(0.05), SKIN[kind] + r.jit(0.06));
+  // A real woody stalk where the scan had one
+  const tip = FRUIT.tip[cell]; if (!tip || deep) return;
+  const [x, y, z, e] = tip, pear = kind === 'pear', L = pear ? r.range(0.3, 0.5) : r.range(0.42, 0.66), bx = r.jit(0.16), bz = r.jit(0.16), e0 = e - 0.05;
+  g.mat('wood', hex(0x4b3625), 0.88, 0.1).tube([0, 0.45, 0.85, 1].map((t) => [(x * e0 + (x * 0.4 + bx * t) * L * t) * s, (y * e0 + L * t) * s, (z * e0 + (z * 0.4 + bz * t) * L * t) * s] as V3), (t) => s * (0.036 + 0.022 * t * t * t), 6, true);
 }
 
 export function crate(g: Geo, r: Rng, w: number, h: number, d: number, fine = false) {
@@ -86,25 +63,15 @@ export function settle(r: Rng, w: number, d: number, n: number, R: number, tall 
   return b.map((a) => [a.x, a.y, a.z, a.q]);
 }
 
-export type Fruit = 'red' | 'green' | 'orange' | 'lemon' | 'aubergine' | 'onion' | 'fig' | 'tomato';
-export function fill(g: Geo, r: Rng, w: number, d: number, y: number, kind: Fruit, layers = 2) {
-  const R = { red: 0.039, green: 0.038, orange: 0.037, lemon: 0.03, aubergine: 0.034, onion: 0.034, fig: 0.024, tomato: 0.034 }[kind], single = w < 0.1;
-  const n = single ? 1 : Math.round(((w * d) / (4 * R * R)) * (layers > 2 ? 2.05 : layers > 1 ? 1.55 : 0.8)), from = g.idx.length, sq = { red: 0.93, green: 0.93, orange: 0.95, lemon: 0.95, aubergine: 1, onion: 0.88, fig: 1, tomato: 0.82 }[kind];
+export function fill(b: Bin, g: Geo, r: Rng, w: number, d: number, y: number, kind: Fruit, layers = 2) {
+  const R = { red: 0.039, green: 0.038, orange: 0.037, lemon: 0.031, pomegranate: 0.043, onion: 0.036, kiwi: 0.029, pear: 0.037 }[kind], fit = { red: 0.98, green: 0.98, orange: 0.93, lemon: 0.93, pomegranate: 1, onion: 0.97, kiwi: 0.93, pear: 0.9 }[kind], single = w < 0.1;
+  const n = single ? 1 : Math.round(((w * d) / (4 * R * R)) * (layers > 2 ? 2.05 : layers > 1 ? 1.55 : 0.8)), sq = { red: 0.93, green: 0.93, orange: 0.95, lemon: 0.95, pomegranate: 0.95, onion: 0.95, kiwi: 0.95, pear: 0.95 }[kind];
   const at = single ? [[0, R, 0, R * r.range(0.9, 1.08)]] : settle(r, w, d, n, R, sq), top = Math.max(...at.map((a) => a[1]));
   for (const [x, h, z, q] of at) {
-    const deep = h < top - R * 2.1 ? 1 : 0, lay = kind === 'lemon' || kind === 'aubergine';
-    g.push().at(x, y + h, z, r() * 6.28, lay ? Math.PI / 2 + r.jit(0.4) : r.jit(deep ? 0.3 : 0.95), lay ? r.jit(0.5) : r.jit(0.8));
-    g.ao = deep ? 0.55 : 1;
-    if (kind === 'red' || kind === 'green') apple(g, r, q, kind === 'red', deep ? 8 : layers > 2 ? 17 : 13);
-    else if (kind === 'orange') { round(g, r, q, r.pick([hex(0xd97f22), hex(0xcf7420), hex(0xdc8c2e)]), 0.95, 1, 0.46, 0.84); g.mat('wood', hex(0x55602f), 0.8, 0).push().at(0, q * 0.94, 0).lathe([[0.0042, 0], [0.0035, 0.0018], [0, 0.0022]], 6).pop(); }
-    else if (kind === 'lemon') round(g, r, q * 0.93, r.pick([hex(0xd8b53a), hex(0xd2b440), hex(0xc9b04a)]), 1, 1.24, 0.42, 0.6);
-    else if (kind === 'aubergine') { round(g, r, q, hex(0x2f1c33), 1, 1.75, 0.2, 0.92); g.push().at(0, q * 1.68, 0).mat('skin', hex(0x5a6a3a), 0.7, 0, 0.6).lathe([[q * 0.55, -q * 0.22], [q * 0.3, 0.004], [0.004, 0.008], [0.0045, 0.03], [0, 0.031]], 8, 0.12, x * 40).pop(); }
-    else if (kind === 'onion') { round(g, r, q, r.pick([hex(0xb67a42), hex(0xa96c38), hex(0xc08a50)]), 0.86, 1.05, 0.4, 0.7); g.push().at(0, q * 0.86, 0).mat('skin', hex(0xa98550), 0.8, 0).lathe([[q * 0.22, -0.004], [0.004, 0.008], [0.0025, 0.022], [0, 0.023]], 7, 0.15, x * 30).pop(); }
-    else if (kind === 'tomato') { round(g, r, q, r.pick([hex(0xb63a22), hex(0xc04a26), hex(0xa83220)]), 0.8, 1, 0.24, 0.9); g.push().at(0, q * 0.78, 0).mat('skin', hex(0x55682f), 0.7, 0, 0.5); for (let k = 0; k < 5; k++) g.push().at(0, 0, 0, k * 1.257).grid((u, v) => [(u - 0.5) * 0.008 * (1 - v), 0.003 - v * v * 0.004, v * 0.02], 1, 2, (u, v) => [u, v]).pop(); g.pop(); }
-    else round(g, r, q, r.pick([hex(0x4c3444), hex(0x57394a), hex(0x42304a)]), 1, 1.1, 0.55, 0.6);
-    g.pop();
+    const deep = !single && h < top - R * 2.1, flat = kind === 'pear' || kind === 'kiwi' || kind === 'lemon', side = r() < 0.4;
+    g.push().at(x, y + h, z, r() * 6.28, flat ? Math.PI / 2 + r.jit(0.35) : side ? r.jit(1.3) : r.jit(0.5), flat ? r.jit(0.5) : r.jit(side ? 1.2 : 0.5));
+    lay(b, g, r, kind, q * fit, deep); g.pop();
   }
-  g.trimBelow(from, -0.86);
 }
 
 export function awning(cloth: Geo, metal: Geo, r: Rng, a: V3, len: number, out: number, drop: number, side: number, colA: RGB, colB: RGB, trans = 0.55, stripe = 0.16) {
@@ -138,7 +105,7 @@ export function awning(cloth: Geo, metal: Geo, r: Rng, a: V3, len: number, out: 
   metal.pop();
 }
 
-export function fruitStall(g: Geo, fruit: Geo[], cloth: Geo, signs: Geo, leaf: Geo, boxes: Box[]) {
+export function fruitStall(g: Geo, fruit: Bin, cloth: Geo, signs: Geo, leaf: Geo, boxes: Box[]) {
   const r = rng(1234), { d0, d1, front, back } = STALL, len = d1 - d0, y = ground((d0 + d1) / 2);
   g.push().at(0, y, 0);
   // Trestle legs and rails
@@ -152,15 +119,14 @@ export function fruitStall(g: Geo, fruit: Geo[], cloth: Geo, signs: Geo, leaf: G
     const t = (i + 0.5) / 8;
     g.push().at(front - 0.02 + (back + 0.1 - front) * t, 0.665 + 0.25 * t, -(d0 + d1) / 2, 0, 0, -0.226 + r.jit(0.008)).mat('wood', tint(wd, r.range(0.85, 1.15)), 0.84, 0.4).box(0.142, 0.022, len + r.jit(0.04), 0.004, '', 0.006, r).pop();
   }
-  const rows: Fruit[][] = [['lemon', 'red', 'green', 'red', 'green', 'orange'], ['aubergine', 'orange', 'onion', 'lemon', 'tomato', 'fig']];
+  const rows: Fruit[][] = [['lemon', 'red', 'green', 'red', 'green', 'orange'], ['pomegranate', 'orange', 'onion', 'red', 'pear', 'kiwi']];
   const cw = len / 6;
   rows.forEach((row, k) => row.forEach((kind, i) => {
     const t = k ? 0.7 : 0.22, d = d0 + (i + 0.5) * cw;
     g.push().at(front - 0.02 + (back + 0.1 - front) * t, 0.685 + 0.25 * t, -d, r.jit(0.035), 0, -0.226 + r.jit(0.012));
     crate(g, r, 0.49, 0.13, cw - 0.03, true);
-    fruit[i].m = g.m; fill(k && i === 3 ? new Geo() : fruit[i], r, 0.47, cw - 0.05, 0.02, kind, k ? 2 : 3);
-    // Red apples within the seller's reach
-    if (k && i === 3) fill(fruit[i], rng(77), 0.47, cw - 0.05, 0.02, 'red', 2);
+    // Red apples within the seller's reach keep their places
+    fill(fruit, g, rng(k && i === 3 ? 77 : 500 + k * 10 + i), 0.47, cw - 0.05, 0.02, kind, k ? 2 : 3);
     // Vine leaves tucked between the apples
     if (!k && (kind === 'red' || kind === 'green')) for (let q = 0; q < 3; q++) leafAt(leaf, g, r, [r.jit(0.18), 0.19 + r() * 0.012, r.jit(cw / 2 - 0.1)], 0.034);
     g.pop();
@@ -195,7 +161,7 @@ export function fruitStall(g: Geo, fruit: Geo[], cloth: Geo, signs: Geo, leaf: G
   for (let k = 0; k < 3; k++) { const a = (k / 3) * 6.28; g.tube([[0, -0.08, 0], [Math.sin(a) * 0.14, -0.34, Math.cos(a) * 0.14]], 0.002, 4); }
   g.push().at(0, -0.4, 0).lathe([[0, 0], [0.09, 0.008], [0.145, 0.045], [0.15, 0.06], [0.145, 0.055], [0.085, 0.018], [0, 0.012]], 20).pop().pop();
   // Sacks and baskets on the ground
-  for (const [x, d, k] of [[-1.35, d1 + 0.22, 'onion'], [-1.05, d0 - 0.32, 'lemon']] as const) basket(g, r, x, 0.0, -d, 0.25, 0.3, k);
+  for (const [x, d, k] of [[-1.35, d1 + 0.22, 'onion'], [-1.05, d0 - 0.32, 'lemon']] as const) basket(g, r, x, 0.0, -d, 0.25, 0.3, k, fruit);
   g.pop();
   awning(cloth, g, r, [-2.6, y + 2.78, -(d0 - 0.25)], len + 0.5, 1.95, 0.62, -1, hex(0xb5502f), hex(0xe4d6b8), 0.62, 0.205);
   boxes.push({ min: [back, y, -d1], max: [front, y + 0.85, -d0], c: [0.32, 0.18, 0.08] });
@@ -210,12 +176,12 @@ export function leafAt(leaf: Geo, ref: Geo, r: Rng, p: V3, size: number, c: RGB 
   leaf.pop();
 }
 
-export function basket(g: Geo, r: Rng, x: number, y: number, z: number, R: number, H: number, kind?: Fruit) {
+export function basket(g: Geo, r: Rng, x: number, y: number, z: number, R: number, H: number, kind?: Fruit, b?: Bin) {
   rest(x, -z, R * 1.15, R * 1.15, 0.8);
   g.push().at(x, y, z, r() * 6).mat('straw', tint(hex(0xb48d57), r.range(0.8, 1.1)), 0.88, 0.2);
   g.lathe([[R * 0.72, 0], [R * 0.86, H * 0.35], [R * 0.97, H * 0.75], [R * 1.02, H], [R * 1.06, H * 1.03], [R * 1.02, H * 1.06], [R * 0.95, H * 1.0], [R * 0.9, H * 0.8], [0, H * 0.78]], 26, 0.014, r() * 9);
   for (const s of [0, Math.PI]) g.push().at(0, H, 0, s).tube([[-0.09, 0, R * 0.98], [-0.05, 0.075, R * 1.04], [0.05, 0.075, R * 1.04], [0.09, 0, R * 0.98]], 0.012, 6).pop();
-  if (kind) { const n = 30; for (let i = 0; i < n; i++) { const a = i * 2.4, q = Math.sqrt(i / n) * R * 0.82; g.push().at(Math.cos(a) * q, H * 0.66, Math.sin(a) * q); fill(g, r, 0.075, 0.075, 0.05 * (1 - q / R), kind, 1); g.pop(); } }
+  if (kind && b) { const n = 30; for (let i = 0; i < n; i++) { const a = i * 2.4, q = Math.sqrt(i / n) * R * 0.82; g.push().at(Math.cos(a) * q, H * 0.66, Math.sin(a) * q); fill(b, g, r, 0.075, 0.075, 0.05 * (1 - q / R), kind, 1); g.pop(); } }
   g.pop();
 }
 
