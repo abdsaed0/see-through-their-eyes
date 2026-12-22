@@ -1,5 +1,7 @@
 # Progress
 
+**Videos approved. The project is finished.**
+
 **Now: realism round, stage 1 (people) approved and touched up, stage 2 done. Nothing uploaded or published.**
 
 Backup from before this round: git tag `before-real-people` on `main`. This work is on branch `real-people`.
@@ -34,6 +36,7 @@ Backup from before this round: git tag `before-real-people` on `main`. This work
 - `cut_30s_1920x1080.mp4` and `cut_30s_1080x1920.mp4`
 - 16 renders averaged per frame for smooth edges, soft shadows and true motion blur. About 2 seconds a frame here
 - Music that rings on after the last frame is cut off at the end of each file
+- Sound raised by 5 dB with a limiter: film -17.7 LUFS, cuts -16.7 LUFS, peaks at -2 dBFS. Same mix and dynamics; the picture was copied, not encoded again. The sound on the web page is unchanged
 
 **Numbers on this laptop** (Intel UHD 620, Chrome without a window, production build)
 - Ready to play: 4.4 to 5.2 seconds with WebGPU, about 8 seconds with WebGL 2. Before: 13 to 19 seconds. Files came from this laptop, so download time is not included
@@ -44,7 +47,7 @@ Backup from before this round: git tag `before-real-people` on `main`. This work
 - One street: the picture is identical under all six conditions, WebGPU and WebGL 2, and all 118 meshes match at every quality level
 - Film, Explore, touch, mute, pause when hidden, reduced motion, recording mode, no console errors
 - All videos as frame sequences, and the change between every two frames: no jumps
-- Sound in each video against the original mix
+- Sound in each video against the original mix, before and after the 5 dB
 
 **Not checked**
 - A real phone, Safari, Firefox, and other graphics cards
@@ -52,6 +55,7 @@ Backup from before this round: git tag `before-real-people` on `main`. This work
 - The sound by ear: only compared by measurement
 
 **Weakest points**
+- With `?record=1` the opening title stays for about 2.5 seconds while the sound loads. The finished videos are not affected
 - Live playback on this laptop is softer than the videos, with slightly rough edges on moving arms
 - The grandmother's cuff folds a little sharply at the wrist in extreme close-up
 - In the upright cut, the left glaucoma area lies over bright sky and sea, so it is less obvious than in the wide one

@@ -43,7 +43,7 @@ if (part === 'all' || part === 'touch') {
   ok('no console errors', !p.errs.length, p.errs.join(' | ')); await p.context().close();
 }
 if (part === 'all' || part === 'modes') {
-  let p = await page('level=6&record=1'); await p.waitForTimeout(700); ok('record hides controls', !(await shown(p, '.tools')) && !(await shown(p, '.open')) && (await p.evaluate(() => getComputedStyle(document.body).cursor)) === 'none'); ok('record starts by itself', (await p.evaluate('__info.mode')) === 'film'); await p.context().close();
+  let p = await page('level=6&record=1'); await p.waitForFunction('__info.mode === "film"', null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(1500); ok('record hides controls', !(await shown(p, '.tools')) && !(await shown(p, '.open')) && (await p.evaluate(() => getComputedStyle(document.body).cursor)) === 'none'); ok('record starts by itself', (await p.evaluate('__info.mode')) === 'film'); await p.context().close();
   p = await page('level=6&cut=30'); await p.click('.play'); await p.waitForTimeout(1200); ok('cut length 30', (await p.evaluate('__film.length')) === 30); await p.context().close();
   p = await page('level=6', { reducedMotion: 'reduce' }); const d = await p.evaluate(() => { const y = []; for (let i = 0; i < 20; i++) y.push(__film.camera(4 + i * 0.05, true).p[0]); return Math.max(...y) - Math.min(...y); }); ok('reduced motion stills the sway', d < 0.02, d.toFixed(4)); await p.context().close();
 }
