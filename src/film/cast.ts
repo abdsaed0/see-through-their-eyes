@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import type { Pool } from '../gen/pool';
+import type { Baked } from '../baked';
 import { rng, smooth } from '../gen/noise';
 import { Geo } from '../gen/geo';
 import { hero } from '../people/actor';
@@ -19,7 +19,11 @@ import { GRAN } from './timeline';
 
 const NAMES = ['grandmother', 'seller', 'boy', 'man', 'woman', 'denim'] as const;
 export const PEOPLE = NAMES.length;
-export const castTasks = (p: Pool, step: () => void) => Promise.all([p.run('print') as Promise<Uint8Array>, Promise.all(NAMES.map((n) => loadPerson(import.meta.env.BASE_URL + 'people', n).then((r) => { step(); return r; })))]);
+// Each person joins as soon as their own files are ready
+export const castTasks = (b: Baked, lit: Promise<unknown>, join: (p: Player) => void) => Promise.all(NAMES.map(async (n, i) => {
+  const [d, print] = await Promise.all([loadPerson(import.meta.env.BASE_URL + 'people', n, b.unpack), i ? undefined : b.print, lit]), p = new Player(d, i * 1.7 + 0.6, print && printMap(print));
+  join(p); return p;
+}));
 function printMap(d: Uint8Array) {
   const n = Math.round(Math.sqrt(d.length / 4)), t = new THREE.DataTexture(d as any, n, n, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t;
@@ -27,9 +31,9 @@ function printMap(d: Uint8Array) {
 
 export class Cast {
   gran: Player; seller: Player; child: Player; far: Player[]; all: Player[]; face = new THREE.Object3D(); ball: THREE.Mesh; held: THREE.Mesh; shade: THREE.Mesh[] = []; touch: THREE.Mesh[] = [];
-  constructor(scene: THREE.Scene, [print, ppl]: Awaited<ReturnType<typeof castTasks>>) {
-    const mat = flat(surfaceNode()), one = (f: (q: Geo) => void) => { const q = new Geo(); f(q); return hero(new THREE.Mesh(toGeometry(q.data()), mat)); }, pr = printMap(print);
-    this.all = ppl.map((d, i) => new Player(d, i * 1.7 + 0.6, i ? undefined : pr));
+  constructor(scene: THREE.Scene, people: Player[]) {
+    const mat = flat(surfaceNode()), one = (f: (q: Geo) => void) => { const q = new Geo(); f(q); return hero(new THREE.Mesh(toGeometry(q.data()), mat)); };
+    this.all = people;
     [this.gran, this.seller, this.child, ...this.far] = this.all;
     scene.add(...this.all.map((x) => x.root));
     // Middle of her face, where attention rests

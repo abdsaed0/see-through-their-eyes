@@ -39,6 +39,12 @@ export class Shadows {
     r.setRenderTarget(rt); r.render(s, cam); r.setRenderTarget(null);
     s.overrideMaterial = o; s.background = bg;
   }
+  // Ask for both shadow programs without waiting for them
+  compile(r: THREE.WebGPURenderer, s: THREE.Scene) {
+    const o = s.overrideMaterial; s.overrideMaterial = this.mat;
+    const all = [[this.cam, this.still], [this.hcam, this.hero]].map(([c, t]) => { r.setRenderTarget(t as THREE.RenderTarget); return r.compileAsync(s, c as THREE.Camera); });
+    r.setRenderTarget(null); s.overrideMaterial = o; return Promise.all(all);
+  }
   bake(r: THREE.WebGPURenderer, s: THREE.Scene) {
     this.aim(this.cam, new THREE.Vector3(0, 0.5, -29), 50, 42, 130, U.shadowM);
     this.draw(r, s, this.cam, this.still);

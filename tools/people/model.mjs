@@ -95,7 +95,7 @@ export function save(m, file, extra = {}) {
   for (const [k, a] of Object.entries(arrays)) { head.arrays[k] = [a.constructor.name.replace('Array', ''), off, a.length]; const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = (4 - (b.length % 4)) % 4; chunks.push(b, Buffer.alloc(pad)); off += b.length + pad; }
   let j = Buffer.from(JSON.stringify(head)); j = Buffer.concat([j, Buffer.alloc((4 - (j.length % 4)) % 4, 32)]);
   const l = Buffer.alloc(4); l.writeUInt32LE(j.length);
-  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.concat([l, j, ...chunks]));
+  file = file.replace('public/people/', 'art/people/'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.concat([l, j, ...chunks]));
 }
 // Triangles sorted by material so each part draws once
 export function group(m) {

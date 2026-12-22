@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { Actor, type Motion, type Pack, loadMotion, loadPack } from './actor';
+import { Actor, type Unpack, type Motion, type Pack, loadMotion, loadPack } from './actor';
 import { wardrobe } from './wardrobe';
 
 export type Raw = [Pack, Motion];
-export const loadPerson = (dir: string, n: string): Promise<Raw> => Promise.all([loadPack(dir, n), loadMotion(`${dir}/${n}.motion.bin`)]);
+export const loadPerson = (dir: string, n: string, un: Unpack): Promise<Raw> => Promise.all([loadPack(dir, n, un), loadMotion(`${dir}/${n}.motion.pack`, un)]);
 const smooth = (x: number) => { const u = Math.max(0, Math.min(1, x)); return u * u * (3 - 2 * u); };
 const rand = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 

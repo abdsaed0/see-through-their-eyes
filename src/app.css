@@ -67,3 +67,16 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 }
 @media (max-height: 460px) { h1 { margin-bottom: 0.9rem; } .exp .cap { bottom: 78px; } .end .mid { margin-top: 0.6rem; } .end .src, .end .acts { margin-top: 0.8rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition-duration: 0.01s !important; } }
+.small { display: block; margin-top: 1.1rem; padding: 0.5rem 0; font-size: 0.86rem; color: rgb(246 239 226 / 0.78); text-decoration: underline; text-underline-offset: 0.22em; text-decoration-color: rgb(246 239 226 / 0.35); }
+.small:hover { color: var(--ink); }
+.credits { width: min(46rem, calc(100vw - 32px)); max-height: min(82vh, 60rem); padding: 2rem clamp(1.2rem, 4vw, 2.6rem) 2.4rem; border: 0; border-radius: 4px; background: #26211b; color: var(--ink); overflow: auto; overscroll-behavior: contain; }
+.credits::backdrop { background: rgb(16 13 11 / 0.66); }
+.credits .close { position: sticky; top: 0; float: right; padding: 0.5rem 0.8rem; background: #26211b; font-size: 0.95rem; }
+.credits h2 { font: 500 1.9rem / 1.1 var(--serif); margin: 0 0 0.8rem; }
+.credits h3 { font: 500 1.2rem / 1.2 var(--serif); margin: 1.8rem 0 0.5rem; }
+.credits p { margin: 0 0 0.9rem; font-size: 0.93rem; line-height: 1.55; color: rgb(246 239 226 / 0.86); overflow-wrap: anywhere; }
+.credits ul { list-style: none; margin: 1.2rem 0; padding: 0; }
+.credits li { display: grid; gap: 0.16rem; padding: 0.8rem 0; border-top: 1px solid rgb(246 239 226 / 0.14); font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.credits li span { color: rgb(246 239 226 / 0.76); }
+.credits a { color: inherit; text-underline-offset: 0.2em; }
+.record .small { display: none; }

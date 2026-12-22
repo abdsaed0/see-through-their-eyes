@@ -26,7 +26,7 @@ export interface Tex {
 }
 export const T = {} as Tex;
 
-export function makeTextures(layers: Uint8Array[], macro: Uint8Array, sky: Float32Array, aniso: number) {
+export function makeTextures(layers: Uint8Array[], aniso: number) {
   const all = new Uint8Array(TEX * TEX * 4 * LAYERS);
   layers.forEach((l, i) => all.set(l, i * TEX * TEX * 4));
   const s = new THREE.DataArrayTexture(all, TEX, TEX, LAYERS);
@@ -34,15 +34,21 @@ export function makeTextures(layers: Uint8Array[], macro: Uint8Array, sky: Float
   s.minFilter = THREE.LinearMipmapLinearFilter; s.magFilter = THREE.LinearFilter;
   s.generateMipmaps = true; s.anisotropy = aniso; s.needsUpdate = true;
   T.surf = s;
+}
+
+export function makeSkyMap(sky: Uint16Array) {
+  const k = new THREE.DataTexture(sky as any, SKY_W, SKY_H, THREE.RGBAFormat, THREE.HalfFloatType);
+  k.wrapS = THREE.RepeatWrapping; k.minFilter = THREE.LinearMipmapLinearFilter; k.magFilter = THREE.LinearFilter;
+  k.generateMipmaps = true; k.needsUpdate = true;
+  T.sky = k;
+}
+
+export function makeMacroMap(macro: Uint8Array) {
   const m = new THREE.DataTexture(macro, 512, 512);
   m.wrapS = m.wrapT = THREE.RepeatWrapping;
   m.minFilter = THREE.LinearMipmapLinearFilter; m.magFilter = THREE.LinearFilter;
   m.generateMipmaps = true; m.needsUpdate = true;
   T.macro = m;
-  const k = new THREE.DataTexture(toHalf(sky), SKY_W, SKY_H, THREE.RGBAFormat, THREE.HalfFloatType);
-  k.wrapS = THREE.RepeatWrapping; k.minFilter = THREE.LinearMipmapLinearFilter; k.magFilter = THREE.LinearFilter;
-  k.generateMipmaps = true; k.needsUpdate = true;
-  T.sky = k;
 }
 
 export function plain(d: Uint8Array, n: number) {
@@ -53,19 +59,13 @@ export function plain(d: Uint8Array, n: number) {
   return t;
 }
 
-export function makeVolume(A: Float32Array, B: Float32Array) {
-  const mk = (d: Float32Array) => {
-    const t = new THREE.Data3DTexture(toHalf(d) as any, VOL.nx, VOL.ny, VOL.nz);
+export function makeVolume(A: Uint16Array, B: Uint16Array) {
+  const mk = (d: Uint16Array) => {
+    const t = new THREE.Data3DTexture(d as any, VOL.nx, VOL.ny, VOL.nz);
     t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType;
     t.minFilter = t.magFilter = THREE.LinearFilter;
     t.unpackAlignment = 1; t.needsUpdate = true;
     return t;
   };
   T.volA = mk(A); T.volB = mk(B);
-}
-
-function toHalf(a: Float32Array) {
-  const o = new Uint16Array(a.length);
-  for (let i = 0; i < a.length; i++) o[i] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, a[i])));
-  return o;
 }

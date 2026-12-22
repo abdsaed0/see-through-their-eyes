@@ -1,20 +1,24 @@
-import { score } from './score';
+import cutUrl from '../baked/cut.ogg';
+import filmUrl from '../baked/film.ogg';
 
 const RATE = 32000;
 
 export class Player {
   ctx: AudioContext | null = null; private out!: GainNode; private bus: GainNode | null = null; private src: AudioBufferSourceNode | null = null; private t0 = 0; private mix: AudioBuffer | null = null; muted = false;
-  // Mix the whole score once while loading, so playback costs almost nothing
+  // The finished sound was rendered at build time; a browser that cannot read it plays the same score live
   async prepare(cut: boolean) {
     const c = new OfflineAudioContext(2, (cut ? 34 : 68) * RATE, RATE);
-    score(c, c.destination, 0, cut);
-    this.mix = await c.startRendering();
+    try { this.mix = await c.decodeAudioData(await (await fetch(cut ? cutUrl : filmUrl)).arrayBuffer()); } catch { const { score } = await import('./score'); score(c, c.destination, 0, cut); this.mix = await c.startRendering(); }
+  }
+  // Browsers only allow sound that begins with a click
+  wake() {
+    if (!this.ctx) { this.ctx = new AudioContext(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); this.out.gain.value = this.muted ? 0 : 1; }
+    void this.ctx.resume();
   }
   start() {
-    if (!this.ctx) { this.ctx = new AudioContext(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); this.out.gain.value = this.muted ? 0 : 1; }
+    this.wake();
     this.stop(0.05);
-    void this.ctx.resume();
-    if (!this.mix) return;
+    if (!this.mix || !this.ctx) return;
     this.bus = this.ctx.createGain(); this.bus.connect(this.out);
     this.t0 = this.ctx.currentTime + 0.12;
     this.src = this.ctx.createBufferSource(); this.src.buffer = this.mix; this.src.connect(this.bus); this.src.start(this.t0);

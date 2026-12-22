@@ -307,6 +307,13 @@ export class Post {
     this.prevVP.value.copy(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.frame++;
   }
 
+  // Every pass asked for at once, so the graphics driver can build them side by side
+  compile(r: THREE.WebGPURenderer) {
+    const all: Promise<unknown>[] = [], go = (q: THREE.QuadMesh, t: THREE.RenderTarget | null) => { r.setRenderTarget(t); q.render({ render: (o: THREE.Object3D, c: THREE.Camera) => { all.push(r.compileAsync(o, c)); } } as unknown as THREE.WebGPURenderer); };
+    if (this.temporal) go(this.qTemporal, this.hist[0]);
+    go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qPast, this.past); go(this.qFinal, null);
+    r.setRenderTarget(null); return Promise.all(all);
+  }
   render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
     this.aspect.value = cam.aspect;
     const th = Math.tan((cam.fov * Math.PI) / 360);

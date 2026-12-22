@@ -117,8 +117,8 @@ export function surfaceNode(o: SurfOpt = {}) {
     const mUV = mix(vec2(P.z.add(P.x.mul(0.8)), P.y.negate()), P.xz, up);
     const m: N = texture(T.macro, mUV.mul(0.19)).toVar(), m2: N = texture(T.macro, mUV.mul(0.83).add(0.31)).bias(U.mip).toVar();
     // Pits and pocks come in patches, never evenly
-    const pits: N = select(layer.lessThan(2), smoothstep(0.38, 0.72, m.y.mul(0.5).add(m2.x.mul(0.55))).mul(0.85).add(0.15), float(1)).toVar(), fruit = layer.equal(7);
-    const h = a.z.mul(0.65).add(b.z.mul(0.35)), cav = a.w.mul(0.7).add(b.w.mul(0.3)).mul(pits).mul(select(fruit, float(0), float(1)));
+    const pits: N = select(layer.lessThan(2), smoothstep(0.38, 0.72, m.y.mul(0.5).add(m2.x.mul(0.55))).mul(0.85).add(0.15), float(1)).toVar();
+    const h = a.z.mul(0.65).add(b.z.mul(0.35)), cav = a.w.mul(0.7).add(b.w.mul(0.3)).mul(pits);
     let alb: N = col.rgb.mul(col.rgb).toVar();
     // Large, medium and small tonal variation
     alb.mulAssign(mix(0.8, 1.16, m.x).mul(mix(0.86, 1.1, m2.x)).mul(mix(0.82, 1.12, h)));
@@ -130,7 +130,6 @@ export function surfaceNode(o: SurfOpt = {}) {
     // Paint chips leave a dark lip; paint also fills the grain
     if (!o.cloth && !o.ground) alb.mulAssign(float(1).sub(chip.mul(float(1).sub(chip)).mul(1.5)));
     alb.mulAssign(float(1).sub(cav.mul(0.42)));
-    alb.assign(select(fruit, mix(alb.mul(mix(0.84, 1.17, a.z)), alb.mul(1.35).add(vec3(0.1, 0.085, 0.045)), a.w.mul(0.62)), alb));
     if (o.albedoNode) alb = o.albedoNode(alb);
     let rough: N = sat(sf.y.add(chip.mul(0.2)).add(h.sub(0.5).mul(0.22)).add(cav.mul(0.12))).toVar();
     let nxy: N = a.xy.mul(2).sub(1).add(b.xy.mul(2).sub(1).mul(0.6)).mul(bump.element(layer)).toVar();

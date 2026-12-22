@@ -1,7 +1,7 @@
 import { ground, VOL, type Box } from '../world/layout';
 import { sampleSky, SUN, type V3 } from './sky';
 
-const S = 0.16, X0 = -8, Y0 = 0, Z0 = -72, NX = 100, NY = 62, NZ = 500;
+const LAMP = 0.62, S = 0.16, X0 = -8, Y0 = 0, Z0 = -72, NX = 100, NY = 62, NZ = 500;
 
 // Ambient light plus two bounces of sun, stored as colour and dominant direction
 export function bakeVolume(boxes: Box[], sky: Float32Array, sunE: V3, k0: number, k1: number) {
@@ -113,6 +113,15 @@ export function bakeVolume(boxes: Box[], sky: Float32Array, sunE: V3, k0: number
       src = left;
     }
     A = A2; B = B2;
+  }
+  // A low lamp in every shop, so rooms are dim but never black
+  for (const b of boxes) if (b.c[0] < 0) {
+    const L = [(b.min[0] + b.max[0]) / 2, b.max[1] - 0.75, (b.min[2] + b.max[2]) / 2];
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const x = px(i), y = py(j, k), z = pz(k); if (x < b.min[0] - 0.1 || x > b.max[0] + 0.1 || y < b.min[1] || y > b.max[1] + 0.1 || z < b.min[2] - 0.1 || z > b.max[2] + 0.1) continue;
+      const id = ((k * ny + j) * nx + i) * 4, dx = L[0] - x, dy = L[1] - y, dz = L[2] - z, d2 = dx * dx + dy * dy + dz * dz, e = LAMP / (0.35 + d2), was = A[id] * 0.3 + A[id + 1] * 0.55 + A[id + 2] * 0.15, now = was + e * 0.72, l = Math.sqrt(d2) + 0.3;
+      [dx, dy, dz].forEach((v, c) => { B[id + c] = (B[id + c] * was + (v / l) * e * 0.5) / now; }); A[id] += e; A[id + 1] += e * 0.68; A[id + 2] += e * 0.4;
+    }
   }
   const cut = (a: Float32Array) => a.slice((k0 - z0) * nx * ny * 4, (k1 - z0) * nx * ny * 4);
   return { A: cut(A), B: cut(B), k0 };

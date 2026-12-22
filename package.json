@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "build": "node tools/bake.mjs --if-stale && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "bake": "node tools/bake.mjs"
   },
   "dependencies": {
     "@fontsource/brygada-1918": "^5.3.1",

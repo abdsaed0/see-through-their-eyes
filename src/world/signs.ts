@@ -1,4 +1,3 @@
-import * as THREE from 'three/webgpu';
 import { rng, type Rng } from '../gen/noise';
 
 const NAMES = ['Morrow Bakery', 'Salt & Thread', 'Tidewell Fish', 'Olander Books', 'Pennywort Herbs', 'Harrow Lamps', 'Larkin Tea', 'Sunday Fruit'];
@@ -53,7 +52,5 @@ export async function signAtlas() {
   x.font = '600 17px "Brygada 1918"'; for (let k = 0; k <= 5; k++) { const a = -2.36 + (k / 5) * 4.71; x.fillText(String(k), Math.sin(a) * 38, -Math.cos(a) * 38 + 1); }
   x.restore();
   HOUSE.forEach((n, i) => { x.font = '600 84px "Brygada 1918"'; x.fillText(n, (i + 1) * 128 + 64, 1152 + 68, 104); });
-  const t = new THREE.CanvasTexture(c);
-  t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
-  return t;
+  return c;
 }
