@@ -73,6 +73,8 @@ type Win = [number, number, number, number];
 const win = (t: number, [a, b, c, d]: Win) => ease(clamp((t - a) / (b - a))) * ease(clamp((d - t) / (d - c)));
 const FILM_W: Record<Cond, Win> = { myopia: [6.4, 8.8, 12.0, 13.9], colour: [14.7, 16.9, 20.0, 21.9], glaucoma: [21.2, 22.7, 27.9, 29.6], retina: [28.5, 30.6, 33.9, 35.7], cataract: [34.7, 37.6, 40.6, 42.9], macula: [41.7, 43.9, 50.0, 53.4] };
 const CUT_W: Record<Cond, Win> = { myopia: [98, 99, 99, 99.5], colour: [1.1, 2.7, 4.5, 5.2], glaucoma: [4.6, 5.5, 8.5, 9.2], retina: [8.6, 9.5, 12.5, 13.2], cataract: [12.5, 13.6, 16.4, 17.3], macula: [16.85, 17.45, 21.6, 23.8] };
+// The picture settles a little earlier than the sound here, so the kick is seen in full
+const CUT_SEEN: Record<Cond, Win> = { ...CUT_W, colour: [1.0, 2.3, 3.5, 4.2], glaucoma: [4.8, 5.6, 8.5, 9.2] };
 export const CAPTIONS: Record<Cond, [string, string]> = {
   myopia: ['Short sight', 'Near stays sharp. The distance melts away.'],
   colour: ['Colour blindness', 'Red and green apples look the same.'],
@@ -82,17 +84,18 @@ export const CAPTIONS: Record<Cond, [string, string]> = {
   macula: ['Macular degeneration', 'You can see everything but her face.'],
 };
 const CAP_F: Record<Cond, [number, number]> = { myopia: [7.4, 12.9], colour: [15.2, 20.9], glaucoma: [22.0, 28.6], retina: [29.4, 34.9], cataract: [36.0, 41.9], macula: [42.9, 50.6] };
-const CAP_C: Record<Cond, [number, number]> = { myopia: [98, 99], colour: [1.0, 4.9], glaucoma: [5.2, 8.9], retina: [9.2, 12.9], cataract: [13.2, 16.9], macula: [17.2, 22.0] };
+const CAP_C: Record<Cond, [number, number]> = { myopia: [98, 99], colour: [0.8, 4.2], glaucoma: [5.1, 8.9], retina: [9.2, 12.9], cataract: [13.2, 16.9], macula: [17.2, 22.0] };
 
 // Short cut: cut start, film start
 export const SEGS: [number, number][] = [[0, 16.0], [5, 22.0], [9, 30.2], [13, 37.2], [17, 44.6], [22, 50.6]];
+export const VIEW = SEGS.map(([c, f], i): [number, number] => (i === 1 ? [c - 0.65, f - 0.65] : [c, f]));
 const JOIN = 0.75;
 // Two shots of the short cut would end mid-turn, so there the gaze settles first
 const REST = [19.8, 0, 0, 39.9, 0, 0];
 export const rest = (t: number, seg: number) => { const L = REST[seg]; return L && t > L - 0.8 ? L - 0.8 * Math.exp((L - 0.8 - t) / 0.8) : t; };
 export interface Shot { t: number; weights: Record<Cond, number>; dissolve: number; joinAt: number; prev: number; cap: Cond | null; capK: number; end: number; seg: number }
-export function shot(time: number, cut: boolean): Shot {
-  const w = {} as Record<Cond, number>, W = cut ? CUT_W : FILM_W, C = cut ? CAP_C : CAP_F;
+export function shot(time: number, cut: boolean, heard = false): Shot {
+  const w = {} as Record<Cond, number>, W = cut ? (heard ? CUT_W : CUT_SEEN) : FILM_W, S = heard ? SEGS : VIEW, C = cut ? CAP_C : CAP_F;
   let cap: Cond | null = null, capK = 0;
   for (const k of Object.keys(W) as Cond[]) {
     w[k] = win(time, W[k]);
@@ -101,10 +104,10 @@ export function shot(time: number, cut: boolean): Shot {
   }
   let t = time, dissolve = 0, prev = time, joinAt = -1, seg = -1;
   if (cut) {
-    let i = SEGS.length - 1;
-    while (time < SEGS[i][0]) i--;
-    t = SEGS[i][1] + time - SEGS[i][0]; seg = i;
-    if (i && time - SEGS[i][0] < JOIN) { joinAt = SEGS[i][0]; dissolve = 1 - ease((time - joinAt) / JOIN); prev = SEGS[i - 1][1] + joinAt - SEGS[i - 1][0]; }
+    let i = S.length - 1;
+    while (time < S[i][0]) i--;
+    t = S[i][1] + time - S[i][0]; seg = i;
+    if (i && time - S[i][0] < JOIN) { joinAt = S[i][0]; dissolve = 1 - ease((time - joinAt) / JOIN); prev = S[i - 1][1] + joinAt - S[i - 1][0]; }
   }
   const E = cut ? 25 : FILM;
   return { t: Math.min(t, 60), weights: w, dissolve, joinAt, prev, cap, capK, end: smooth(E, E + 1.6, time), seg };

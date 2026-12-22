@@ -46,23 +46,22 @@ export function makeFloaters() {
   return out;
 }
 
-// Glaucoma: R missing areas around the centre, G softer surround, B/A warp field
+// Glaucoma: R missing areas around the centre, G softer surround. B/A bend lines for the macular scene
 export function makeField() {
   const n = 512, out = new Uint8Array(n * n * 4);
   // x, y, radius x, radius y, angle; an upper arc and a lower nasal patch, as in arcuate loss
-  const spots = [[0.3, 0.36, 0.13, 0.085, -0.5], [0.2, 0.5, 0.085, 0.1, 0.1], [0.42, 0.23, 0.11, 0.06, -0.15], [0.632, 0.585, 0.058, 0.05, 0.08], [0.6, 0.63, 0.045, 0.036, 0.5], [0.665, 0.562, 0.032, 0.03, 0], [0.75, 0.37, 0.06, 0.075, 0.2], [0.1, 0.26, 0.1, 0.12, 0.3]];
+  const spots = [[0.3, 0.36, 0.13, 0.085, -0.5], [0.2, 0.5, 0.085, 0.1, 0.1], [0.42, 0.23, 0.11, 0.06, -0.15], [0.63, 0.583, 0.066, 0.054, -0.1], [0.592, 0.632, 0.05, 0.038, 0.5], [0.654, 0.566, 0.036, 0.036, 0], [0.75, 0.37, 0.06, 0.075, 0.2], [0.1, 0.26, 0.1, 0.12, 0.3]];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const u = x / n, v = y / n, i = (y * n + x) * 4;
-    const wx = 0.085 * fbm2(u * 6, v * 6, 64, 4, 11), wy = 0.085 * fbm2(u * 5, v * 6, 64, 4, 23);
+    const wx = 0.06 * fbm2(u * 4, v * 4, 64, 2, 11), wy = 0.06 * fbm2(u * 4, v * 4, 64, 2, 23);
     let f = 0;
     for (const [cx, cy, rx, ry, a] of spots) {
       const dx = u + wx - cx, dy = v + wy - cy, c = Math.cos(a), s = Math.sin(a);
       const d = ((dx * c + dy * s) / rx) ** 2 + ((-dx * s + dy * c) / ry) ** 2;
       f += Math.exp(-d * 1.05);
     }
-    const fine = 0.1 * fbm2(u * 14, v * 14, 64, 3, 37);
-    out[i] = smooth(0.3, 0.74, f + fine * 1.6) * 255;
-    out[i + 1] = smooth(0.1, 0.52, f + fine) * 255;
+    out[i] = smooth(0.1, 1.12, f) * 255;
+    out[i + 1] = smooth(0.015, 0.45, f) * 255;
     out[i + 2] = clamp(0.5 + 0.9 * fbm2(u * 7, v * 7, 64, 3, 51)) * 255;
     out[i + 3] = clamp(0.5 + 0.9 * fbm2(u * 7, v * 7, 64, 3, 67)) * 255;
   }

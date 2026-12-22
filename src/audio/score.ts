@@ -73,7 +73,7 @@ export function score(ctx: BaseAudioContext, out: AudioNode, t0: number, cut: bo
   // The world closes in with each condition and opens when her face returns
   const N = len * 8, cv = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const w = shot((i / N) * len, cut).weights, m = Math.max(w.myopia * 0.55, w.colour * 0.35, w.glaucoma * 0.8, w.retina * 0.85, w.cataract * 0.9, w.macula);
+    const w = shot((i / N) * len, cut, true).weights, m = Math.max(w.myopia * 0.55, w.colour * 0.35, w.glaucoma * 0.8, w.retina * 0.85, w.cataract * 0.9, w.macula);
     cv[i] = 15000 * Math.pow(480 / 15000, m);
   }
   tone.frequency.setValueCurveAtTime(cv, t0, len);
@@ -113,12 +113,12 @@ export function score(ctx: BaseAudioContext, out: AudioNode, t0: number, cut: bo
     if (w) { const k = ctx.createGain(); k.gain.value = w; p.connect(k); k.connect(wet); }
     s.start(t0); s.stop(t0 + len);
   };
-  const near = (t: number) => 0.25 + 0.75 * clamp(walked(Math.min(60, shot(t, cut).t)) / 54), swell = (t: number, p: number, per: number) => Math.pow(0.5 + 0.5 * Math.sin((t / per) * 6.283 + p), 2.2);
+  const near = (t: number) => 0.25 + 0.75 * clamp(walked(Math.min(60, shot(t, cut, true).t)) / 54), swell = (t: number, p: number, per: number) => Math.pow(0.5 + 0.5 * Math.sin((t / per) * 6.283 + p), 2.2);
   bed(420, 0.3, 'lowpass', brown, (t) => near(t) * (0.05 + 0.075 * swell(t, 0, 7.6)));
   bed(1500, 0.35, 'bandpass', white, (t) => near(t) * near(t) * (0.0012 + 0.0085 * swell(t, -0.8, 7.6)), -0.15, 0.2);
   bed(2600, 0.4, 'bandpass', white, (t) => near(t) * near(t) * 0.0045 * swell(t, 2.1, 9.7), 0.3, 0.2);
   // Market murmur: far voices reduced to breath and cadence, mostly echo
-  const people = (t: number) => { const d = walked(Math.min(60, shot(t, cut).t)); return 0.35 + 0.65 * smooth(26, 14, Math.abs(d - 18)); };
+  const people = (t: number) => { const d = walked(Math.min(60, shot(t, cut, true).t)); return 0.35 + 0.65 * smooth(26, 14, Math.abs(d - 18)); };
   for (const [f, p, s] of [[430, -0.5, 1], [620, 0.45, 2], [980, -0.1, 3]]) bed(f, 2.6, 'bandpass', brown, (t) => people(t) * 0.05 * Math.pow(Math.max(0, Math.sin(t * (2.3 + s * 0.41) + s) * Math.sin(t * (0.73 + s * 0.19) + s * 2) * 0.6 + 0.35 * Math.sin(t * 5.1 * (1 + s * 0.07))), 1.4) * (440 / f), p, 1.2);
 
   steps.flatMap((t) => mapped(t, cut)).forEach((t, i) => {

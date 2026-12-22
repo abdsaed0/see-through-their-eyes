@@ -60,6 +60,7 @@ export class Post {
   aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
+  private gap = target(); private gapB = target(); private qGap; private qGapB;
   private qAux; private qAuxB; private qDown: THREE.QuadMesh[]; private qUp: THREE.QuadMesh[]; private qBoke; private qFinal; private qPast;
 
   constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture) {
@@ -147,6 +148,23 @@ export class Post {
 
     this.qPast = quad(texture(this.held.texture, screenUV));
 
+    // Glaucoma: what is missing (x) and the softening around it (y), fixed to the gaze
+    const lost = (q: any) => texture(field, q.mul(vec2(mix(0.75, 0.56, step(1, this.aspect)), 0.62)).add(0.5)).level(0).xy;
+    // Each gap is filled only with colours from outside it, nearest first
+    const far = 96, web = uniformArray(Array.from({ length: far }, (_, i) => { const r = 0.42 * ((i + 0.5) / far) ** 0.7; return new THREE.Vector3(Math.cos(i * 2.399963) * r, Math.sin(i * 2.399963) * r, 1 / (r * r + 0.0016) ** 2); }), 'vec3'), D3 = src(this.down[3]);
+    this.qGap = quad(Fn(() => {
+      const uv = screenUV, sc = min(this.aspect, 1).toVar(), sum = vec3(0).toVar(), wt = float(0).toVar();
+      Loop({ start: int(0), end: int(far) }, ({ i }: any) => {
+        const o = web.element(i), u2 = uv.add(o.xy.mul(sc).div(vec2(this.aspect, 1))).toVar(), m = lost(u2.sub(this.gaze).mul(vec2(this.aspect, 1)).div(sc)), e = smoothstep(0, 0.03, min(min(u2.x, u2.y), min(u2.x.oneMinus(), u2.y.oneMinus())));
+        const s = D3(clamp(u2, 0.005, 0.995)).rgb.toVar(), k = pow(max(m.x.oneMinus(), 0), 2).add(0.002).mul(e.add(0.001)).mul(o.z).div(dot(s, vec3(0.3, 0.6, 0.1)).add(0.5));
+        sum.addAssign(s.mul(k)); wt.addAssign(k);
+      });
+      return vec4(sum.div(wt), 1);
+    })());
+    const tent = (t: THREE.RenderTarget, st: number) => { const f = src(t), px = texel(t); return (uv: any) => { let q: any = null; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const v = f(uv.add(px.mul(vec2(x, y)).mul(st))).rgb.mul((2 - Math.abs(x)) * (2 - Math.abs(y)) / 16); q = q ? q.add(v) : v; } return q; }; };
+    const gapA = tent(this.gap, 2), gapF = tent(this.gapB, 1);
+    this.qGapB = quad(Fn(() => vec4(gapA(screenUV), 1))());
+
     // Rebuild a full picture from jittered low-resolution frames
     this.histN = texture(this.hist[0].texture);
     this.qTemporal = quad(Fn(() => {
@@ -206,14 +224,14 @@ export class Post {
 
       const gl = W.glaucoma.mul(side).toVar();
       If(gl.greaterThan(0.001), () => {
-        const f = texture(field, gv.mul(vec2(mix(0.75, 0.56, step(1, this.aspect)), 0.62)).add(0.5)).level(0).toVar(), a = smoothstep(gl.oneMinus(), gl.oneMinus().add(0.35), f.x.mul(0.65)).mul(f.x), b = f.y.mul(gl);
-        c.assign(mix(c, dn1(uv).rgb, smoothstep(0.05, 0.4, b)));
-        c.assign(mix(c, up2(uv).rgb, smoothstep(0.3, 0.8, b)));
-        // The brain paints the gap with whatever surrounds it
-        const wq = uv.add(f.zw.sub(0.5).mul(0.05)), o = (x: number, y: number, t: any = dn2) => t(clamp(wq.add(vec2(x, y).div(vec2(max(this.aspect, 1), 1))), 0.01, 0.99)).rgb;
-        const near = o(-0.25, 0.09, dn1).add(o(0.17, 0.05, dn1)).add(o(-0.03, 0.17, dn1)).div(3);
-        const fill = o(-0.21, 0.03).add(o(0.2, 0.02)).add(o(-0.27, 0.06)).add(o(0.26, 0.04)).add(o(0.02, 0.17)).div(5).mul(0.45).add(near.mul(0.55));
-        c.assign(mix(c, fill, a));
+        // Detail softens step by step, then the surrounding colours close the gap
+        const f = lost(gv).toVar(), b = f.y.mul(gl).toVar();
+        // Blurred pictures hold no contact shading, so they are darkened to match
+        const lum = (q: any) => dot(q, vec3(0.3, 0.6, 0.1)), even = (q: any) => q.mul(mix(0.8, 1, smoothstep(0.2, 1.5, lum(q)))), deep = up2(uv).rgb.toVar();
+        c.assign(mix(c, even(up0(uv).rgb), smoothstep(0.02, 0.2, b)));
+        c.assign(mix(c, even(soft), smoothstep(0.12, 0.42, b)));
+        c.assign(mix(c, even(deep), smoothstep(0.35, 0.75, b)));
+        c.assign(mix(c, even(gapF(uv)).mul(pow(clamp(lum(deep).div(max(lum(wide), 0.01)), 0.7, 1.35), float(0.45))), f.x.mul(smoothstep(0.35, 1, gl))));
       });
 
       const re = W.retina.mul(side).toVar();
@@ -278,6 +296,7 @@ export class Post {
     const sh2 = Math.min(1, (sw * 1.35) / w), f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * sh2) / k)), Math.max(2, Math.round((h * sh2) / k)));
     f(this.aux, 2); f(this.auxB, 2); f(this.boke, 2);
     this.down.forEach((t, i) => f(t, 2 << i)); this.up.forEach((t, i) => f(t, 2 << i));
+    f(this.gap, 24); f(this.gapB, 24);
     this.px.value.set(1 / this.aux.width, 1 / this.aux.height);
     this.onSize.forEach((g) => g());
   }
@@ -322,7 +341,7 @@ export class Post {
   compile(r: THREE.WebGPURenderer) {
     return this.ask(r, (go) => {
       if (this.temporal) go(this.qTemporal, this.hist[0]);
-      go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qFinal, null);
+      go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qGap, this.gap); go(this.qGapB, this.gapB); go(this.qFinal, null);
     });
   }
   render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
@@ -336,6 +355,7 @@ export class Post {
     this.qDown.forEach((q, i) => go(q, this.down[i]));
     for (let i = 3; i >= 0; i--) go(this.qUp[i], this.up[i]);
     if (this.w.myopia.value > 0.001 || this.aperture.value > 0) go(this.qBoke, this.boke);
+    if (this.w.glaucoma.value > 0.001) { go(this.qGap, this.gap); go(this.qGapB, this.gapB); }
     r.setRenderTarget(this.out);
     this.qFinal.render(r); r.setRenderTarget(null);
   }
