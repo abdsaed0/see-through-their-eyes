@@ -49,10 +49,22 @@ Add these to the address to change how it plays:
 | `?cut=30` | Plays the 30 second version |
 | `?record=1` | Starts by itself with the controls hidden, for screen recording |
 | `?webgl` | Uses WebGL 2 even when WebGPU is available |
+| `?webgpu` | Uses WebGPU even where the page would choose WebGL 2, for testing |
+| `?info=1` | Shows the quality level, drawing size and frames per second in a corner |
 
 In the film, `M` turns the sound off and on, and `Esc` goes back to the start. In Explore, the left and right arrow keys move the line, and up and down change the condition.
 
-So far it has been tested only in Chrome on one Windows laptop. Safari, Firefox and real phones have not been tested.
+### Browsers and devices
+
+Chrome and Edge on computers use WebGPU. Every browser on iPhone and iPad, and Safari on Mac, uses WebGL 2. If WebGPU fails while the street loads, the page reloads once with WebGL 2. If 3D cannot run at all, it shows a still from the film.
+
+What has been tested so far:
+
+- **Chrome and Edge on one Windows laptop**, with WebGPU and with WebGL 2. Chrome also at iPhone size.
+- **One iPhone.** An earlier version drew the whole street there with `?webgl`, but clear sight was soft, and with WebGPU most of the street was missing. The sharper picture made since then has been checked only at iPhone size in Chrome on the laptop, not yet on the phone.
+- **The choice of WebGL 2** on iPhone, iPad and Mac, only by giving Chrome the names those browsers use.
+
+Not tested: a real iPad, Safari on a Mac, Firefox and Android phones.
 
 ### When you change the street
 

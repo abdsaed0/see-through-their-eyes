@@ -12,6 +12,7 @@ import { CUT, EXPLORE, FILM, GRAN, HOME, SEGS, camera, type Shot, ease, gazeAt, 
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
+import { startAgain, watch, webgl } from './backend';
 import { loadBaked } from './baked';
 import { Shadows } from './render/core';
 import { pickLods } from './render/lod';
@@ -25,17 +26,23 @@ import { loadFruit } from './world/fruit';
 import { buildScene } from './world/scene';
 
 const q = new URLSearchParams(location.search), record = q.get('record') === '1', studio = record && q.get('export') === '1', cutMode = q.get('cut') === '30', calm = matchMedia('(prefers-reduced-motion: reduce)').matches && !record;
+// Touch screens, as parts of the screen's own sharpness: the finished picture in the film, the finished picture where the view stands still, and the street behind it.
+// Shifted frames gather into the finished picture, so that size is the sharpness people see; the street's own size only decides how fast it gets there
+const HAND = matchMedia('(pointer: coarse)').matches && !studio, TOUCH = [[1, 1, 0.75], [1, 1, 0.66], [1, 1, 0.58], [1, 1, 0.5], [1, 1, 0.42], [0.82, 1, 0.37], [0.66, 0.85, 0.3], [0.5, 0.66, 0.23]];
 // Scene size, finished size; the first two smooth edges by brute force, the rest over time
 const LEVELS = [[1, 1], [0.84, 0.84], [0.72, 1], [0.6, 1], [0.5, 1], [0.42, 0.86], [0.36, 0.72], [0.3, 0.58]];
 type Mode = 'open' | 'film' | 'explore' | 'end';
+let dead = () => {};
 
 async function boot() {
   if (record) document.body.classList.add('record');
   const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Player();
   document.body.prepend(canvas);
   const ui = new UI(go, pick, (x) => setSplit(x));
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: q.has('webgl') });
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  let paused = false;
+  const loaded = watch(renderer, () => dead());
   const pool = new Pool(), baked = loadBaked(pool), fixed = record || q.has('level') || q.has('t'), TOTAL = 27 + PEOPLE + 4;
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
@@ -45,20 +52,28 @@ async function boot() {
   let mixMs = 0, mixP: Promise<unknown> = Promise.resolve();
   // Start small so slow machines are ready soon; fast ones climb
   const rt = sceneTarget(4, 4, 4), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000); let post!: Post, shadows!: Shadows;
-  let level = fixed ? Number(q.get('level') ?? 0) : 5, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  let level = fixed ? Number(q.get('level') ?? 0) : HAND ? 4 : 5, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  // Nothing can be drawn, or no longer
+  dead = () => { paused = true; mode = 'open'; pool.close(); audio.stop(); ui.fail(); };
   function size() {
+    const tall = innerHeight > innerWidth, a = innerWidth / innerHeight;
+    cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
+    if (HAND) {
+      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt(3.9e6 / (innerWidth * innerHeight))), [film, still, street] = TOUCH[level], k = own * (mode === 'film' || mode === 'end' ? film : still);
+      W = Math.round(innerWidth * k); H = Math.round(innerHeight * k); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+      // The conditions are blurred at one size whatever the level, so quality never changes how strong they are
+      post.resize(Math.round(innerWidth * own * street), Math.round(innerHeight * own * street), W, H, true, Math.sqrt(257e3 / (W * H))); return;
+    }
     const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight, cap = level > 2 && !record ? (level > 5 ? 0.66e6 : level > 4 ? 0.8e6 : 1.0e6) : 2.1e6, k = Math.min(dpr, Math.sqrt(cap / (w * h)));
     W = Math.round(w * k); H = Math.round(h * k);
     renderer.setPixelRatio(1); renderer.setSize(W, H, false);
     const s = studio ? 1 : Math.min(1, Math.sqrt(1.75e6 / (W * H))), px = (v: number, i: number) => Math.max(64, Math.round(v * s * LEVELS[level][i]));
     post.resize(px(W, 0), px(H, 0), px(W, 1), px(H, 1), level > 1);
-    const tall = h > w, a = w / h;
-    cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
   }
 
   // The eye passes need little, so their shaders are asked for while the street is still unpacking
   const eyes = Promise.all([baked.macro, baked.floaters, baked.field, renderer.init()]).then(([macro, floaters, field]) => {
-    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field); size(); mark('eyes'); return [post.compile(renderer)];
+    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field, HAND); size(); mark('eyes'); return [post.compile(renderer)];
   });
   // The largest files go first
   const streetP = baked.street(), scene = new THREE.Scene(), lit = Promise.all([baked.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
@@ -88,7 +103,7 @@ async function boot() {
     VEIL.on.value = lost; VEIL.gaze.value.set(...gazeAt(act, H > W)); VEIL.aspect.value = W / H; VEIL.split.value = post.split.value;
     U.time.value = am; U.wind.value = calm ? 0.35 : 1;
     place(t); cast.pose(t, am, act); gulls.pose(am);
-    pickLods(cam.position, studio ? 1e6 : post.outH * (innerHeight > innerWidth ? 0.6 : 1));
+    pickLods(cam.position, studio ? 1e6 : (HAND ? Math.min(post.outH, 1852) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
     const [f, s] = cast.focus(t);
     shadows.focus(renderer, scene, f, s);
     post.jitter(cam);
@@ -158,7 +173,8 @@ async function boot() {
     } else if (e.key === 'm') go('mute'); else if (e.key === 'Escape' && mode !== 'open') go('home');
   });
   document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); });
-  addEventListener('resize', size);
+  // On a touch screen a new size waits for the next frame, so the picture never blinks
+  let due = false; addEventListener('resize', () => { if (HAND) due = true; else size(); });
 
   tick(); extra++; mark('built');
   cast.pose(0, 0);
@@ -180,7 +196,12 @@ async function boot() {
   async function idle() { const b = renderer.backend as any; if (b.device) await b.device.queue.onSubmittedWorkDone(); else { const px = new Uint8Array(4); b.gl.readPixels(0, 0, 1, 1, b.gl.RGBA, b.gl.UNSIGNED_BYTE, px); } }
   // Measure real frame cost and choose the sharpest level that holds the frame rate
   async function cost() { const N = 4, a = performance.now(); for (let i = 0; i < N; i++) { drawScene(10 + i * 0.1, 10); finish(10, 10, { ...none, myopia: 1 }, 0, 0); } await idle(); return (performance.now() - a) / N; }
-  if (!fixed) {
+  if (!fixed && HAND) {
+    // Only a first guess, and never less than the screen's full sharpness: this clock also counts waiting. The frames themselves decide later
+    const quick = async () => { size(); drawScene(10, 10); finish(10, 10, none, 0, 0); await idle(); return (await cost()) < 16; };
+    if (await quick()) { while (level > 1) { level--; if (!(await quick())) { level++; break; } } }
+    size();
+  } else if (!fixed) {
     // Climb while frames stay quick; the two sharpest levels need their own shaders
     const quick = async () => { size(); return (await cost()) < 14.5; };
     if (await quick()) { while (level > 2) { level--; if (!(await quick())) { level++; break; } } if (level === 2 && (await cost()) < 8) { level = 0; size(); await programs(); while (level < 2 && !(await quick())) level++; } } else while (level < LEVELS.length - 1) { level++; if (level === LEVELS.length - 1 || (await quick())) break; }
@@ -190,11 +211,32 @@ async function boot() {
   size();
 
   let last = performance.now(), slow = 0, seen = 0;
+  // Touch screens: how long frames take, the sharpest level still allowed, and the step being tried
+  let beat = 1 / 60, pace = beat, best = 0, trial: { from: number; pace: number; left: number; up: boolean } | null = null, still = true;
+  // The screen's own pace, from frames with nothing to draw: a phone saving power shows 30 a second whatever is asked of it
+  async function listen() { const v: number[] = []; let was = await new Promise(requestAnimationFrame); for (let i = 0; i < 9; i++) { const n = await new Promise(requestAnimationFrame); v.push((n - was) / 1000); was = n; } pace = beat = clamp(v.sort((a, b) => a - b)[4], 1 / 60, 1 / 28); }
+  function pacing(raw: number) {
+    slow = raw > beat * 1.29 ? slow + 1 : Math.max(0, slow - 0.6);
+    pace += (Math.min(raw, 0.1) - pace) * 0.06; seen++;
+    const to = (l: number) => { level = l; slow = seen = 0; due = true; };
+    if (trial && --trial.left < 0) {
+      const t = trial; trial = null;
+      // A sharper level that holds stays; one that does not goes back and is not asked for again
+      if (t.up) { if (pace > beat * 1.11) { best = t.from; to(t.from); } }
+      // Drawing less must help. If three steps do not, something else sets the pace, such as a phone saving power, so the sharpness comes back
+      else if (pace > t.pace * 0.92) { if (level - t.from < 3 && level < TOUCH.length - 1) { to(level + 1); trial = { ...t, left: 50 }; } else { to(t.from); best = level; slow = -1e9; } }
+    } else if (!trial && slow > 45 && level < TOUCH.length - 1) { trial = { from: level, pace, left: 50, up: false }; best = level + 1; to(level + 1); }
+    else if (!trial && still && seen > 70 && pace < beat * 1.05 && level > best) { trial = { from: level, pace, left: 45, up: true }; to(level - 1); }
+  }
+  const label = q.get('info') === '1' ? ui.info() : null; let tick0 = 0, shown = 0;
   function loop(now: number) {
     requestAnimationFrame(loop);
     if (document.hidden || paused) { last = now; return; }
     const raw = (now - last) / 1000, dt = Math.min(raw, 0.1);
     last = now; amb += dt;
+    if (HAND && still !== (mode === 'open' || mode === 'explore')) { still = !still; due = true; }
+    if (due) { due = false; size(); }
+    if (label && (shown++, now - tick0 > 500)) { label.textContent = `level ${level} · street ${post.rt.width}×${post.rt.height} · picture ${W}×${H} · ${Math.round((shown * 1000) / (now - tick0))} fps · ${gpu()}`; tick0 = now; shown = 0; }
     if (mode === 'film' || mode === 'end') {
       const a = audio.time();
       // Follow the sound gently so frames stay evenly spaced
@@ -204,21 +246,25 @@ async function boot() {
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
     // Step down only when slow for a while; never step up mid-film
-    slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
+    if (HAND) { if (!fixed) pacing(raw); return; }
+    slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6);
+    seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
-  let paused = false;
+  if (HAND && !fixed) await listen();
+  if (!loaded()) return;
+  const gpu = () => ((renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2');
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
-    paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film);
+    paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film); if (HAND) size();
     if (post.temporal) { post.forget(); for (let i = 0; i < 16; i++) filmFrame(time, cut); }
     const s = filmFrame(time, cut);
     if (s.end > 0.25) ui.show(ui.end);
   };
   Object.assign(window, {
     __film: { ground, at, camera, shot, SEGS, GRAN, length: cutMode ? CUT : FILM },
-    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: (renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2', get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
+    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: gpu(), get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
     __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, setLevel: (l: number) => { level = l; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, cam); }, __ready: true,
   });
   if (studio) {
@@ -230,4 +276,4 @@ async function boot() {
   else if (record) go('play');
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
-boot().catch((e) => { console.error(e); (window as any).__err = String(e.stack ?? e); document.querySelector('.load')?.replaceChildren('This device could not draw the street. Try a recent version of Chrome, Edge or Safari.'); });
+boot().catch((e) => { console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); dead(); });
