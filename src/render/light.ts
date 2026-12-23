@@ -128,7 +128,8 @@ export function surfaceNode(o: SurfOpt = {}) {
     alb.mulAssign(float(1).sub(m.z.mul(m2.z).mul(wear).mul(float(1).sub(up)).mul(0.5)));
     // Few large flakes with a crisp broken edge; the coat above throws a small shadow on what it uncovers
     const fk: N = select(layer.equal(2), float(1.05), float(0.21)), low = (q: N) => (texture(T.macro, q.mul(fk).add(0.13)) as N).level(max(float(2.4), U.mip.add(2.2))).x, edge: N = m2.x.sub(0.5).mul(0.3).add(m2.w.sub(0.5).mul(0.08)).add(h.sub(0.5).mul(0.05)), base: N = wear.mul(0.8).sub(select(layer.equal(2), float(0.75), float(0.6))).add(edge);
-    const ff: N = base.add(low(mUV).sub(0.5).mul(1.3)).toVar(), chip: N = smoothstep(0, max(float(0.012), dFdx(ff).abs().add(dFdy(ff).abs())), ff).toVar(), sunward: N = normalize(U.sunDir.add(vec3(0, 0.7, 0))), thick: N = select(layer.equal(2), float(0.004), float(0.016));
+    // Cloth never peels
+    const ff: N = base.add(low(mUV).sub(0.5).mul(1.3)).toVar(), chip: N = (o.cloth ? float(0) : smoothstep(0, max(float(0.012), dFdx(ff).abs().add(dFdy(ff).abs())), ff)).toVar(), sunward: N = normalize(U.sunDir.add(vec3(0, 0.7, 0))), thick: N = select(layer.equal(2), float(0.004), float(0.016));
     const lit2: N = base.add(low(mUV.add(vec2(sunward.z.add(sunward.x.mul(0.8)), sunward.y.negate()).mul(thick))).sub(0.5).mul(1.3)).toVar(), under2: N = chip.mul(smoothstep(0.012, -0.012, lit2)).mul(float(1).sub(up)).toVar();
     alb.assign(mix(alb, under.element(layer).mul(mix(0.78, 1.15, m2.w)), chip)); alb.mulAssign(float(1).sub(under2.mul(0.5)));
     alb.mulAssign(float(1).add(smoothstep(-0.03, -0.004, ff).mul(float(1).sub(chip)).mul(smoothstep(0, 0.02, lit2.sub(ff).negate()).mul(0.5)).mul(float(1).sub(up)).mul(select(layer.lessThan(2), float(0.3), float(0)))));

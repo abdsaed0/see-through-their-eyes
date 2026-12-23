@@ -16,7 +16,7 @@ export class Player extends Actor {
   act(t: number, amb: number) {
     const m = this.m, L = m.loop as number | undefined, F = 0.7;
     if (L) { this.play(m, ((((amb - m.start) % L) + L) % L) * 30); this.f = ((((amb - m.start) % L) + L) % L) * 30; } else {
-      const z = Math.abs(amb - t) < 1e-3 && t < 59.9 ? null : (m.loops as number[][] | undefined)?.find(([a, b]) => t >= a && t <= b) ?? m.rest;
+      const z = Math.abs(amb - t) < 1e-3 && t < 60 - 1e-4 ? null : (m.loops as number[][] | undefined)?.find(([a, b]) => t >= a && t <= b) ?? m.rest;
       if (z) {
         const [, , a, b] = z, n = b - a, s = a + ((((amb - a) % n) + n) % n);
         this.play(m, (s - m.start) * 30); this.f = (s - m.start) * 30;
