@@ -1,3 +1,5 @@
+import * as THREE from 'three/webgpu';
+
 // Which of the two ways of drawing the page uses: WebGPU, or the older WebGL 2
 const asked = (k: string) => new URLSearchParams(location.search).has(k);
 
@@ -9,3 +11,23 @@ export function appleBrowser(ua = navigator.userAgent, touch = navigator.maxTouc
 }
 // The address decides first: ?webgl, then ?webgpu
 export const webgl = asked('webgl') || (!asked('webgpu') && appleBrowser());
+
+let drawing: THREE.WebGPURenderer | null = null, leaving = false;
+// Loads the page again with WebGL 2 and the rest of the address as it was. It cannot loop: a page drawing with WebGL 2 stops at the first line
+export function startAgain() {
+  if (leaving || !(drawing?.backend as any)?.isWebGPUBackend) return leaving;
+  leaving = true;
+  const rest = location.search.slice(1).split('&').filter((p) => p && !/^webg(l|pu)(=|$)/.test(p));
+  location.replace(`${location.pathname}?${[...rest, 'webgl'].join('&')}${location.hash}`);
+  return true;
+}
+// three.js writes WebGPU errors, failed shaders and a lost device to one place and then draws on without them. Until the page has loaded, any of them starts it again
+export function watch(r: THREE.WebGPURenderer) {
+  drawing = r;
+  THREE.setConsoleFunction((type, message, ...more) => {
+    const at = more[0] as { isStackTrace?: boolean; getError(m: string): Error } | undefined;
+    console[type](...(at?.isStackTrace ? [at.getError(message)] : [message, ...more])); if (type === 'error') startAgain();
+  });
+  // Call when loaded; says whether this page is staying
+  return () => { drawing = null; THREE.setConsoleFunction(null as never); return !leaving; };
+}

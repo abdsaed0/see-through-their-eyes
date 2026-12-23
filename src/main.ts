@@ -12,7 +12,7 @@ import { CUT, EXPLORE, FILM, GRAN, HOME, SEGS, camera, type Shot, ease, gazeAt, 
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
-import { webgl } from './backend';
+import { startAgain, watch, webgl } from './backend';
 import { loadBaked } from './baked';
 import { Shadows } from './render/core';
 import { pickLods } from './render/lod';
@@ -37,6 +37,7 @@ async function boot() {
   const ui = new UI(go, pick, (x) => setSplit(x));
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  const loaded = watch(renderer);
   const pool = new Pool(), baked = loadBaked(pool), fixed = record || q.has('level') || q.has('t'), TOTAL = 27 + PEOPLE + 4;
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
@@ -209,6 +210,7 @@ async function boot() {
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
   let paused = false;
+  if (!loaded()) return;
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
@@ -231,4 +233,4 @@ async function boot() {
   else if (record) go('play');
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
-boot().catch((e) => { console.error(e); (window as any).__err = String(e.stack ?? e); document.querySelector('.load')?.replaceChildren('This device could not draw the street. Try a recent version of Chrome, Edge or Safari.'); });
+boot().catch((e) => { console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); document.querySelector('.load')?.replaceChildren('This device could not draw the street. Try a recent version of Chrome, Edge or Safari.'); });
