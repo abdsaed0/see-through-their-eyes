@@ -27,9 +27,12 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 .cap h2 { font: 500 clamp(1.55rem, 2.7vw, 2.35rem) / 1.08 var(--serif); margin: 0 0 0.38rem; letter-spacing: -0.008em; }
 .cap p { margin: 0; font-size: clamp(1rem, 1.35vw, 1.16rem); line-height: 1.4; color: rgb(246 239 226 / 0.92); }
 .film { transition: none; }
-.tools { position: fixed; top: max(18px, env(safe-area-inset-top)); right: max(20px, env(safe-area-inset-right)); display: flex; gap: 1.4rem; z-index: 5; font-size: 0.95rem; opacity: 0; transition: opacity 0.5s; pointer-events: none; text-shadow: 0 0 10px rgb(20 17 14 / 0.75), 0 0 2px rgb(20 17 14 / 0.6); }
-.tools.on { opacity: 0.92; pointer-events: auto; }
-.tools button { padding: 0.6rem 0; }
+/* A dark plate behind each word, so it reads on a white sky; clear of the notch in both directions */
+.tools { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); right: calc(env(safe-area-inset-right, 0px) + 16px); display: flex; gap: 10px; z-index: 5; font-size: 1rem; font-weight: 600; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.tools.on { opacity: 1; pointer-events: auto; }
+.tools button { min-width: 4.4rem; min-height: 46px; padding: 0 1rem; background: rgb(20 17 14 / 0.74); touch-action: manipulation; transition: background 0.25s; }
+.tools button:hover { background: rgb(20 17 14 / 0.9); }
+.tools [data-go='mute'] { min-width: 6.3rem; }
 
 .end .in { position: absolute; left: max(6vw, 24px); right: max(6vw, 24px); top: 50%; transform: translateY(-50%); max-width: min(46rem, 50vw); }
 .end { transition-duration: 1.8s; background: linear-gradient(to right, rgb(22 18 15 / 0.78), rgb(22 18 15 / 0.62) 38%, rgb(22 18 15 / 0.32) 54%, rgb(22 18 15 / 0.09) 68%, rgb(22 18 15 / 0) 80%); }
