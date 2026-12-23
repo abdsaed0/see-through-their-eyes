@@ -45,6 +45,8 @@ export class UI {
     this.credits.showModal(); this.credits.scrollTop = 0;
   }
   progress(k: number) { (this.open.querySelector('.load b') as HTMLElement).style.transform = `scaleX(${k})`; this.open.querySelector('.load')!.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
+  // Small print for testing, only with ?info=1
+  info() { const e = el('<div class="info" aria-hidden="true"></div>'); document.body.append(e); return e; }
   ready() { this.open.querySelector('.load')!.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }
   // No 3D here: a still from the film, a few words, and nothing to press that could not work
   fail() {

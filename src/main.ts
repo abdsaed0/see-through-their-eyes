@@ -228,6 +228,7 @@ async function boot() {
     } else if (!trial && slow > 45 && level < TOUCH.length - 1) { trial = { from: level, pace, left: 50, up: false }; best = level + 1; to(level + 1); }
     else if (!trial && still && seen > 70 && pace < beat * 1.05 && level > best) { trial = { from: level, pace, left: 45, up: true }; to(level - 1); }
   }
+  const label = q.get('info') === '1' ? ui.info() : null; let tick0 = 0, shown = 0;
   function loop(now: number) {
     requestAnimationFrame(loop);
     if (document.hidden || paused) { last = now; return; }
@@ -235,6 +236,7 @@ async function boot() {
     last = now; amb += dt;
     if (HAND && still !== (mode === 'open' || mode === 'explore')) { still = !still; due = true; }
     if (due) { due = false; size(); }
+    if (label && (shown++, now - tick0 > 500)) { label.textContent = `level ${level} · street ${post.rt.width}×${post.rt.height} · picture ${W}×${H} · ${Math.round((shown * 1000) / (now - tick0))} fps · ${gpu()}`; tick0 = now; shown = 0; }
     if (mode === 'film' || mode === 'end') {
       const a = audio.time();
       // Follow the sound gently so frames stay evenly spaced
@@ -251,6 +253,7 @@ async function boot() {
   }
   if (HAND && !fixed) await listen();
   if (!loaded()) return;
+  const gpu = () => ((renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2');
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
@@ -261,7 +264,7 @@ async function boot() {
   };
   Object.assign(window, {
     __film: { ground, at, camera, shot, SEGS, GRAN, length: cutMode ? CUT : FILM },
-    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: (renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2', get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
+    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: gpu(), get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
     __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, setLevel: (l: number) => { level = l; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, cam); }, __ready: true,
   });
   if (studio) {
