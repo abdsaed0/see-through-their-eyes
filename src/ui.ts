@@ -46,7 +46,15 @@ export class UI {
   }
   progress(k: number) { (this.open.querySelector('.load b') as HTMLElement).style.transform = `scaleX(${k})`; this.open.querySelector('.load')!.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
   ready() { this.open.querySelector('.load')!.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }
-  fail(msg: string) { this.open.querySelector('.load')!.innerHTML = `<p>${msg}</p>`; }
+  // No 3D here: a still from the film, a few words, and nothing to press that could not work
+  fail() {
+    if (document.querySelector('.still')) return;
+    const at = import.meta.env.BASE_URL, still = el(`<picture class="still"><source media="(orientation: portrait)" srcset="${at}still_tall.webp"><img src="${at}still.webp" alt="A still from the film: the sunny market street, with its fruit stall"></picture>`);
+    document.querySelector('canvas')?.replaceWith(still);
+    this.open.querySelector<HTMLElement>('.acts')!.hidden = true; this.open.querySelector('.load')?.remove();
+    this.open.querySelector('.in')!.append(el('<p class="sorry" role="alert">The 3D film could not start here, so this is a still from it. Try reloading the page, or open it in an up-to-date Chrome, Edge or Safari.</p>'));
+    this.tools.classList.remove('on'); this.show(this.open);
+  }
   show(...on: HTMLElement[]) { for (const l of [this.open, this.film, this.exp, this.end]) l.classList.toggle('on', on.includes(l)); }
   caption(s: Shot) {
     if (s.cap && s.cap !== this.last) { this.last = s.cap; const [a, b] = CAPTIONS[s.cap]; this.film.querySelector('h2')!.textContent = a; this.film.querySelector('p')!.textContent = b; }

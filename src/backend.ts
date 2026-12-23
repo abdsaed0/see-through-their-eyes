@@ -22,8 +22,9 @@ export function startAgain() {
   return true;
 }
 // three.js writes WebGPU errors, failed shaders and a lost device to one place and then draws on without them. Until the page has loaded, any of them starts it again
-export function watch(r: THREE.WebGPURenderer) {
+export function watch(r: THREE.WebGPURenderer, dead: () => void) {
   drawing = r;
+  const lost = r.onDeviceLost; r.onDeviceLost = (i) => { lost.call(r, i); if (!leaving) dead(); };
   THREE.setConsoleFunction((type, message, ...more) => {
     const at = more[0] as { isStackTrace?: boolean; getError(m: string): Error } | undefined;
     console[type](...(at?.isStackTrace ? [at.getError(message)] : [message, ...more])); if (type === 'error') startAgain();

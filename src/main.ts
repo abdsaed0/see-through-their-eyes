@@ -29,6 +29,7 @@ const q = new URLSearchParams(location.search), record = q.get('record') === '1'
 // Scene size, finished size; the first two smooth edges by brute force, the rest over time
 const LEVELS = [[1, 1], [0.84, 0.84], [0.72, 1], [0.6, 1], [0.5, 1], [0.42, 0.86], [0.36, 0.72], [0.3, 0.58]];
 type Mode = 'open' | 'film' | 'explore' | 'end';
+let dead = () => {};
 
 async function boot() {
   if (record) document.body.classList.add('record');
@@ -37,7 +38,8 @@ async function boot() {
   const ui = new UI(go, pick, (x) => setSplit(x));
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  const loaded = watch(renderer);
+  let paused = false;
+  const loaded = watch(renderer, () => dead());
   const pool = new Pool(), baked = loadBaked(pool), fixed = record || q.has('level') || q.has('t'), TOTAL = 27 + PEOPLE + 4;
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
@@ -48,6 +50,8 @@ async function boot() {
   // Start small so slow machines are ready soon; fast ones climb
   const rt = sceneTarget(4, 4, 4), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000); let post!: Post, shadows!: Shadows;
   let level = fixed ? Number(q.get('level') ?? 0) : 5, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  // Nothing can be drawn, or no longer
+  dead = () => { paused = true; mode = 'open'; pool.close(); audio.stop(); ui.fail(); };
   function size() {
     const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight, cap = level > 2 && !record ? (level > 5 ? 0.66e6 : level > 4 ? 0.8e6 : 1.0e6) : 2.1e6, k = Math.min(dpr, Math.sqrt(cap / (w * h)));
     W = Math.round(w * k); H = Math.round(h * k);
@@ -209,7 +213,6 @@ async function boot() {
     slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
-  let paused = false;
   if (!loaded()) return;
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
@@ -233,4 +236,4 @@ async function boot() {
   else if (record) go('play');
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
-boot().catch((e) => { console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); document.querySelector('.load')?.replaceChildren('This device could not draw the street. Try a recent version of Chrome, Edge or Safari.'); });
+boot().catch((e) => { console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); dead(); });
