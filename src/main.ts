@@ -52,7 +52,7 @@ async function boot() {
   let mixMs = 0, mixP: Promise<unknown> = Promise.resolve();
   // Start small so slow machines are ready soon; fast ones climb
   const rt = sceneTarget(4, 4, 4), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000); let post!: Post, shadows!: Shadows;
-  let level = fixed ? Number(q.get('level') ?? 0) : 5, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  let level = fixed ? Number(q.get('level') ?? 0) : HAND ? 4 : 5, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
   // Nothing can be drawn, or no longer
   dead = () => { paused = true; mode = 'open'; pool.close(); audio.stop(); ui.fail(); };
   function size() {
@@ -196,7 +196,12 @@ async function boot() {
   async function idle() { const b = renderer.backend as any; if (b.device) await b.device.queue.onSubmittedWorkDone(); else { const px = new Uint8Array(4); b.gl.readPixels(0, 0, 1, 1, b.gl.RGBA, b.gl.UNSIGNED_BYTE, px); } }
   // Measure real frame cost and choose the sharpest level that holds the frame rate
   async function cost() { const N = 4, a = performance.now(); for (let i = 0; i < N; i++) { drawScene(10 + i * 0.1, 10); finish(10, 10, { ...none, myopia: 1 }, 0, 0); } await idle(); return (performance.now() - a) / N; }
-  if (!fixed) {
+  if (!fixed && HAND) {
+    // Only a first guess, and never less than the screen's full sharpness: this clock also counts waiting. The frames themselves decide later
+    const quick = async () => { size(); drawScene(10, 10); finish(10, 10, none, 0, 0); await idle(); return (await cost()) < 16; };
+    if (await quick()) { while (level > 1) { level--; if (!(await quick())) { level++; break; } } }
+    size();
+  } else if (!fixed) {
     // Climb while frames stay quick; the two sharpest levels need their own shaders
     const quick = async () => { size(); return (await cost()) < 14.5; };
     if (await quick()) { while (level > 2) { level--; if (!(await quick())) { level++; break; } } if (level === 2 && (await cost()) < 8) { level = 0; size(); await programs(); while (level < 2 && !(await quick())) level++; } } else while (level < LEVELS.length - 1) { level++; if (level === LEVELS.length - 1 || (await quick())) break; }
@@ -206,11 +211,29 @@ async function boot() {
   size();
 
   let last = performance.now(), slow = 0, seen = 0;
+  // Touch screens: how long frames take, the sharpest level still allowed, and the step being tried
+  let beat = 1 / 60, pace = beat, best = 0, trial: { from: number; pace: number; left: number; up: boolean } | null = null, still = true;
+  // The screen's own pace, from frames with nothing to draw: a phone saving power shows 30 a second whatever is asked of it
+  async function listen() { const v: number[] = []; let was = await new Promise(requestAnimationFrame); for (let i = 0; i < 9; i++) { const n = await new Promise(requestAnimationFrame); v.push((n - was) / 1000); was = n; } pace = beat = clamp(v.sort((a, b) => a - b)[4], 1 / 60, 1 / 28); }
+  function pacing(raw: number) {
+    slow = raw > beat * 1.29 ? slow + 1 : Math.max(0, slow - 0.6);
+    pace += (Math.min(raw, 0.1) - pace) * 0.06; seen++;
+    const to = (l: number) => { level = l; slow = seen = 0; due = true; };
+    if (trial && --trial.left < 0) {
+      const t = trial; trial = null;
+      // A sharper level that holds stays; one that does not goes back and is not asked for again
+      if (t.up) { if (pace > beat * 1.11) { best = t.from; to(t.from); } }
+      // Drawing less must help. If three steps do not, something else sets the pace, such as a phone saving power, so the sharpness comes back
+      else if (pace > t.pace * 0.92) { if (level - t.from < 3 && level < TOUCH.length - 1) { to(level + 1); trial = { ...t, left: 50 }; } else { to(t.from); best = level; slow = -1e9; } }
+    } else if (!trial && slow > 45 && level < TOUCH.length - 1) { trial = { from: level, pace, left: 50, up: false }; best = level + 1; to(level + 1); }
+    else if (!trial && still && seen > 70 && pace < beat * 1.05 && level > best) { trial = { from: level, pace, left: 45, up: true }; to(level - 1); }
+  }
   function loop(now: number) {
     requestAnimationFrame(loop);
     if (document.hidden || paused) { last = now; return; }
     const raw = (now - last) / 1000, dt = Math.min(raw, 0.1);
     last = now; amb += dt;
+    if (HAND && still !== (mode === 'open' || mode === 'explore')) { still = !still; due = true; }
     if (due) { due = false; size(); }
     if (mode === 'film' || mode === 'end') {
       const a = audio.time();
@@ -221,10 +244,12 @@ async function boot() {
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
     // Step down only when slow for a while; never step up mid-film
+    if (HAND) { if (!fixed) pacing(raw); return; }
     slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6);
     seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
+  if (HAND && !fixed) await listen();
   if (!loaded()) return;
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
