@@ -12,6 +12,7 @@ import { CUT, EXPLORE, FILM, GRAN, HOME, SEGS, camera, type Shot, ease, gazeAt, 
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
+import { webgl } from './backend';
 import { loadBaked } from './baked';
 import { Shadows } from './render/core';
 import { pickLods } from './render/lod';
@@ -34,7 +35,7 @@ async function boot() {
   const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Player();
   document.body.prepend(canvas);
   const ui = new UI(go, pick, (x) => setSplit(x));
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: q.has('webgl') });
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   const pool = new Pool(), baked = loadBaked(pool), fixed = record || q.has('level') || q.has('t'), TOTAL = 27 + PEOPLE + 4;
   let extra = 0;
