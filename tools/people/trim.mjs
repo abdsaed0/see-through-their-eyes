@@ -72,7 +72,6 @@ export function cuffs(at, hand, sleeve) {
   return finish(o);
 }
 // Old skin cropped to the hands alone, toned like her face, with soft veins on the back
-export const HB = { x0: 0, x1: 500, y0: 1690, w: 2048 };
 export function handUV(m) { for (let i = 0; i < m.uv.length / 2; i++) { const px = m.uv[i * 2] * 2048, py = (1 - m.uv[i * 2 + 1]) * 2048, right = px > 1024; m.uv[i * 2] = (right ? px - 1548 : px) / 500; m.uv[i * 2 + 1] = 1 - ((py - 1690) / 358) * 0.5 - (right ? 0.5 : 0); } return m; }
 export function handSkin(col, nor, out) {
   const N = 2048, rd = (f) => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 }), C = rd(col), M = rd(nor), w = 1000, h = 1432, oc = Buffer.alloc(w * h * 3), on = Buffer.alloc(w * h * 3), H = new Float32Array(w * h);

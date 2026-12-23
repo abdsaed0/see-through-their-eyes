@@ -22,7 +22,6 @@ export function chain(at, list, start) {
   }
   return out;
 }
-export const toClip = (fr) => ({ n: fr.length, W: fr.map((f) => f.w), hips: fr.map((f) => f.hip) });
 // Bends one arm or leg so its end reaches a point, keeping the natural bend direction
 export function reach(at, w, P, [r, m, e], goal, soft = 0.985) {
   const A = P[BI[r]], B = P[BI[m]], C = P[BI[e]], l1 = A.distanceTo(B), l2 = B.distanceTo(C), d = goal.clone().sub(A), D = Math.min(d.length(), (l1 + l2) * soft), ax = C.clone().sub(A), pole = B.clone().sub(A); d.normalize(); ax.normalize();

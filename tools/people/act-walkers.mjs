@@ -1,6 +1,6 @@
 // Three strangers, three bodies, three rhythms; every step is captured, only the route is directed
 import { BI, BONES, Q, THREE, V, fromBox, fromCmu, solve } from './mocap.mjs';
-import { calm, chain, clamp, darts, ease, fingers, floor, gaze, heading, plant, reach, write, wrists, yawQ } from './stage.mjs';
+import { calm, chain, clamp, ease, fingers, floor, gaze, heading, plant, reach, write, wrists, yawQ } from './stage.mjs';
 import { groundCm } from './street.mjs';
 import { grip, hand, lay, palm, restPalm, track, tuck } from './hands.mjs';
 import { pack, posed } from './touch.mjs';
@@ -36,8 +36,6 @@ export function route(at, { start, face, legs, walk, still, pace = 1, seconds, p
   }
   return fr;
 }
-// Living attention: heads turn now and then, eyes first
-export function attend(at, fr, list, still) { const D = darts(fr.length + list.length + list[0][0]); fr.forEach((f, i) => { const t = i / 30; let k = 0, p = null; for (const [a, b, q] of list) { const e = ease(a, a + 0.7, t) * ease(b, b - 0.8, t); if (e > k) { k = e; p = typeof q === 'function' ? q(f, t) : new V(q[0] * 100, groundCm(q[0] * 100, -q[2] * 100) + q[1] * 100, -q[2] * 100); } } if (p) p.y -= groundCm(f.hip.x, f.hip.z); else p = f.hip.clone().add(new V(Math.sin(f.h) * 600, 40, Math.cos(f.h) * 600)), (k = 0.35); gaze(at, f, p, k * 0.9, { max: 1.15, off: D(t) }); void still; }); }
 const done = (at, fr, O, name, relaxed, extra = {}) => { const s = plant(at, fr, groundCm); fr.forEach((f) => fingers(f, relaxed, 1)); write(`${O}${name}.motion.bin`, fr, { start: 0, ...extra }); let sp = 0; for (let i = 30; i < 60; i++) sp += fr[i].hip.distanceTo(fr[i - 1].hip); const P = [0, 10, 20, 30, 40, 50, 59].map((t) => { const h = fr[t * 30].hip; return `${t}:${(h.x / 100).toFixed(1)},${(-h.z / 100).toFixed(1)}`; }).join(' '); return { name, slip: +s.slip.toFixed(2), path: P }; };
 // Captured heads can lean back a little; bring the average gaze level
 export const level = (c, want = -0.07) => { for (const [b, part] of [['neck', 0.5], ['head', 1]]) { let m = 0; c.W.forEach((w) => (m += Math.asin(clamp(new V(0, 0, 1).applyQuaternion(w[BI.head]).y, -1, 1)) / c.n)); const a = (m - want) * part; c.W.forEach((w) => { const x = new V(1, 0, 0).applyQuaternion(yawQ(heading(w))), q = new Q().setFromAxisAngle(x, a); w[BI[b]].premultiply(q); if (b === 'neck') w[BI.head].premultiply(q); }); } return c; };
