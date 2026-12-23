@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, reflect, attribute, cameraPosition, clamp, dot, float, max, mix, normalWorldGeometry, normalize, positionWorld, pow, sign, sin, smoothstep, texture, uv, vec2, vec3, vec4, uniform } from '../render/tsl';
+import { Fn, If, abs, reflect, attribute, cameraPosition, clamp, dot, float, max, mix, normalWorldGeometry, normalize, positionWorld, pow, sign, sin, smoothstep, texture, uv, vec3, vec4, uniform } from '../render/tsl';
 import { bumped, dist, haze, lum, sat, shade } from '../render/light';
 import { T, U } from '../render/env';
 import { flat } from '../world/scene';

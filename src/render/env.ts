@@ -17,7 +17,6 @@ export const U: Record<string, any> = {
   shadowTexel: uniform(1 / 4096),
   heroTexel: uniform(1 / 1024),
 };
-export const SUN_E: [number, number, number] = [10.5, 8.5, 6.1];
 export { atmosphere };
 
 export interface Tex {
