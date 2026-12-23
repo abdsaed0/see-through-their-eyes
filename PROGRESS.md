@@ -57,7 +57,7 @@ Backup from before this round: git tag `before-real-people` on `main`. This work
 **Numbers on this laptop** (Intel UHD 620, Chrome without a window, production build)
 - Total size: 29.74 MB (limit 30)
 - Live playback, life round, before the last two small fixes: 48 to 55 frames a second at the lowest quality level. The goal was 60
-- Final build, measured on battery in energy saver (processor at half speed, picture held at 30): ready in about 7 seconds with WebGPU and 14 with WebGL 2, playback a steady 30 frames a second
+- Final build, measured on battery in energy saver (processor at half speed, picture held at 30): ready in 7.4 seconds with WebGPU and 13.7 with WebGL 2, playback a steady 30 frames a second. v1 measured the same way: 7.1 and 13.6 seconds
 - v1 on mains power: ready in 4.4 to 5.2 seconds with WebGPU, about 8 with WebGL 2. Files came from this laptop, so download time is not included
 
 **Checked**
