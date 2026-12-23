@@ -26,6 +26,9 @@ import { loadFruit } from './world/fruit';
 import { buildScene } from './world/scene';
 
 const q = new URLSearchParams(location.search), record = q.get('record') === '1', studio = record && q.get('export') === '1', cutMode = q.get('cut') === '30', calm = matchMedia('(prefers-reduced-motion: reduce)').matches && !record;
+// Touch screens, as parts of the screen's own sharpness: the finished picture in the film, the finished picture where the view stands still, and the street behind it.
+// Shifted frames gather into the finished picture, so that size is the sharpness people see; the street's own size only decides how fast it gets there
+const HAND = matchMedia('(pointer: coarse)').matches && !studio, TOUCH = [[1, 1, 0.75], [1, 1, 0.66], [1, 1, 0.58], [1, 1, 0.5], [1, 1, 0.42], [0.82, 1, 0.37], [0.66, 0.85, 0.3], [0.5, 0.66, 0.23]];
 // Scene size, finished size; the first two smooth edges by brute force, the rest over time
 const LEVELS = [[1, 1], [0.84, 0.84], [0.72, 1], [0.6, 1], [0.5, 1], [0.42, 0.86], [0.36, 0.72], [0.3, 0.58]];
 type Mode = 'open' | 'film' | 'explore' | 'end';
@@ -53,18 +56,24 @@ async function boot() {
   // Nothing can be drawn, or no longer
   dead = () => { paused = true; mode = 'open'; pool.close(); audio.stop(); ui.fail(); };
   function size() {
+    const tall = innerHeight > innerWidth, a = innerWidth / innerHeight;
+    cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
+    if (HAND) {
+      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt(3.9e6 / (innerWidth * innerHeight))), [film, still, street] = TOUCH[level], k = own * (mode === 'film' || mode === 'end' ? film : still);
+      W = Math.round(innerWidth * k); H = Math.round(innerHeight * k); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+      // The conditions are blurred at one size whatever the level, so quality never changes how strong they are
+      post.resize(Math.round(innerWidth * own * street), Math.round(innerHeight * own * street), W, H, true, Math.sqrt(257e3 / (W * H))); return;
+    }
     const dpr = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight, cap = level > 2 && !record ? (level > 5 ? 0.66e6 : level > 4 ? 0.8e6 : 1.0e6) : 2.1e6, k = Math.min(dpr, Math.sqrt(cap / (w * h)));
     W = Math.round(w * k); H = Math.round(h * k);
     renderer.setPixelRatio(1); renderer.setSize(W, H, false);
     const s = studio ? 1 : Math.min(1, Math.sqrt(1.75e6 / (W * H))), px = (v: number, i: number) => Math.max(64, Math.round(v * s * LEVELS[level][i]));
     post.resize(px(W, 0), px(H, 0), px(W, 1), px(H, 1), level > 1);
-    const tall = h > w, a = w / h;
-    cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
   }
 
   // The eye passes need little, so their shaders are asked for while the street is still unpacking
   const eyes = Promise.all([baked.macro, baked.floaters, baked.field, renderer.init()]).then(([macro, floaters, field]) => {
-    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field); size(); mark('eyes'); return [post.compile(renderer)];
+    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field, HAND); size(); mark('eyes'); return [post.compile(renderer)];
   });
   // The largest files go first
   const streetP = baked.street(), scene = new THREE.Scene(), lit = Promise.all([baked.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
@@ -94,7 +103,7 @@ async function boot() {
     VEIL.on.value = lost; VEIL.gaze.value.set(...gazeAt(act, H > W)); VEIL.aspect.value = W / H; VEIL.split.value = post.split.value;
     U.time.value = am; U.wind.value = calm ? 0.35 : 1;
     place(t); cast.pose(t, am, act); gulls.pose(am);
-    pickLods(cam.position, studio ? 1e6 : post.outH * (innerHeight > innerWidth ? 0.6 : 1));
+    pickLods(cam.position, studio ? 1e6 : (HAND ? Math.min(post.outH, 1852) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
     const [f, s] = cast.focus(t);
     shadows.focus(renderer, scene, f, s);
     post.jitter(cam);
@@ -164,7 +173,8 @@ async function boot() {
     } else if (e.key === 'm') go('mute'); else if (e.key === 'Escape' && mode !== 'open') go('home');
   });
   document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); });
-  addEventListener('resize', size);
+  // On a touch screen a new size waits for the next frame, so the picture never blinks
+  let due = false; addEventListener('resize', () => { if (HAND) due = true; else size(); });
 
   tick(); extra++; mark('built');
   cast.pose(0, 0);
@@ -201,6 +211,7 @@ async function boot() {
     if (document.hidden || paused) { last = now; return; }
     const raw = (now - last) / 1000, dt = Math.min(raw, 0.1);
     last = now; amb += dt;
+    if (due) { due = false; size(); }
     if (mode === 'film' || mode === 'end') {
       const a = audio.time();
       // Follow the sound gently so frames stay evenly spaced
@@ -210,14 +221,15 @@ async function boot() {
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
     // Step down only when slow for a while; never step up mid-film
-    slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6); seen++;
+    slow = raw > 0.0215 ? slow + 1 : Math.max(0, slow - 0.6);
+    seen++;
     if (!record && seen > 60 && slow > 45 && level < LEVELS.length - 1) { level++; slow = 0; seen = 0; size(); }
   }
   if (!loaded()) return;
   ui.ready();
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
-    paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film);
+    paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film); if (HAND) size();
     if (post.temporal) { post.forget(); for (let i = 0; i < 16; i++) filmFrame(time, cut); }
     const s = filmFrame(time, cut);
     if (s.end > 0.25) ui.show(ui.end);

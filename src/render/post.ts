@@ -2,13 +2,13 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, Loop, agxToneMapping, clamp, select, cos, dot, exp, float, floor, fract, int, length, max, min, mix, mod, normalize, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, vec2, vec3, vec4, abs } from './tsl';
 import { T, U } from './env';
 
-export function sceneTarget(w: number, h: number, samples: number) {
-  const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples, generateMipmaps: false });
+export function sceneTarget(w: number, h: number, samples: number, depthBuffer = true) {
+  const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer, generateMipmaps: false });
   rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter;
   return rt;
 }
 const v3 = new THREE.Vector3();
-const target = () => sceneTarget(4, 4, 0);
+const target = () => sceneTarget(4, 4, 0, false);
 const quad = (node: any) => {
   const m = new THREE.NodeMaterial();
   m.fragmentNode = node; m.depthTest = m.depthWrite = false; m.fog = false;
@@ -57,13 +57,19 @@ export class Post {
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
   private moves = Array.from({ length: 10 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
+  private crowd: any = uniform(new THREE.Vector4(0, -99, 0, 0));
   aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
   private gap = target(); private gapB = target(); private qGap; private qGapB;
   private qAux; private qAuxB; private qDown: THREE.QuadMesh[]; private qUp: THREE.QuadMesh[]; private qBoke; private qFinal; private qPast;
 
-  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture) {
+  // How a touch screen gathers its picture: width of the filter, share of a new frame, how far the old picture may differ. x while moving, y while still
+  grip = { width: uniform(new THREE.Vector2(1.4, 3)), share: uniform(new THREE.Vector2(0.3, 0.2)), least: uniform(new THREE.Vector2(0.05, 0.012)), slack: uniform(new THREE.Vector2(1.4, 2.6)) }; private rest = uniform(0); private kept: THREE.RenderTarget | null = null;
+
+  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture, private hand = false) {
+    // A finished picture needs no more than the screen itself holds
+    if (hand) for (const t of [this.past, this.held]) t.texture.type = THREE.UnsignedByteType;
     const src = (t: THREE.RenderTarget) => { if (t !== rt) return (uv: any) => texture(t.texture, uv).level(0); const base: any = texture(rt.texture); this.views.push(base); return (uv: any) => base.sample(uv).level(0); };
     const S = src(rt), ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
 
@@ -169,17 +175,35 @@ export class Post {
     this.histN = texture(this.hist[0].texture);
     this.qTemporal = quad(Fn(() => {
       const uv = screenUV, sz = float(1).div(this.inPx), q = uv.add(this.jit).mul(sz).toVar(), c0 = floor(q).add(0.5).toVar();
-      const sum = vec4(0).toVar(), m1 = vec3(0).toVar(), m2 = vec3(0).toVar(), near = float(1e5).toVar(), mid = float(0).toVar(), best = float(0).toVar();
-      const squash = (c: any) => c.div(max(max(c.x, c.y), c.z).add(1));
+      const sum = vec4(0).toVar(), m1 = vec3(0).toVar(), m2 = vec3(0).toVar(), near = float(1e5).toVar(), mid = float(0).toVar(), best = float(0).toVar(), still = float(this.rest).toVar(), walks = float(0).toVar(), pick = (v: any) => mix(v.x, v.y, still);
+      // On a touch screen the filter is as fine as the finished picture, not as the street behind it
+      const fine: any = hand ? this.inPx.div(this.outPx).mul(this.inPx.div(this.outPx)).x.mul(pick(this.grip.width)).toVar() : null;
+      const squash = (c: any) => c.div(max(max(c.x, c.y), c.z).add(1)), deep = vec3(0, 1e5, 0).toVar();
       for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
         if (x && y) continue;
-        const at = c0.add(vec2(x, y)), s: any = texture(rt.texture, at.mul(this.inPx)).level(0).toVar(), dl = at.sub(q), w = exp(dot(dl, dl).mul(-2.6)).toVar(), c = squash(max(s.rgb, 0)).toVar();
+        const at = c0.add(vec2(x, y)), s: any = texture(rt.texture, at.mul(this.inPx)).level(0).toVar(), dl = at.sub(q), w = exp(dot(dl, dl).mul(hand ? fine.negate() : -2.6)).toVar(), c = squash(max(s.rgb, 0)).toVar();
         sum.addAssign(vec4(c, 1).mul(w)); m1.addAssign(c); m2.addAssign(c.mul(c)); near.assign(min(near, s.a));
+        if (hand) { const q = float(1).div(max(s.a, 0.05)).toVar(); deep.assign(vec3(deep.x.add(q.mul(w)), min(deep.y, q), max(deep.z, q))); }
         if (!x && !y) { mid.assign(s.a); best.assign(w); }
       }
-      const cur = sum.xyz.div(sum.w).toVar(), mean = m1.div(5), sd = sqrt(max(m2.div(5).sub(mean.mul(mean)), 0)).mul(1.3).add(0.002).toVar();
+      const cur = sum.xyz.div(hand ? max(sum.w, 1e-6) : sum.w).toVar(), mean = hand ? m1.div(5).toVar() : m1.div(5), sd = sqrt(max(m2.div(5).sub(mean.mul(mean)), 0)).mul(hand ? 1 : 1.3).add(0.002).toVar();
       const wp = this.camPos.add(this.invView.mul(vec4(normalize(ray(uv)), 0)).xyz.mul(near)).toVar(), wo: any = wp.toVar();
-      for (const m of this.moves) wo.assign(select(length(wp.sub(m.at.xyz)).lessThan(m.at.w), m.by.mul(vec4(wp, 1)).xyz, wo));
+      if (hand) {
+        // One ball around everyone who moves; most of the picture is outside it
+        const by = (m: any) => { If(length(wp.sub(m.at.xyz)).lessThan(m.at.w), () => { wo.assign(m.by.mul(vec4(wp, 1)).xyz); }); };
+        If(length(wp.sub(this.crowd.xyz)).lessThan(this.crowd.w), () => { this.moves.forEach(by); });
+      } else for (const m of this.moves) wo.assign(select(length(wp.sub(m.at.xyz)).lessThan(m.at.w), m.by.mul(vec4(wp, 1)).xyz, wo));
+      // People who walk are never treated as a still picture
+      if (hand) {
+        walks.assign(step(0.0002, length(wo.sub(wp))));
+        // The ball around a person also holds some street, which did not move: keep whichever old place looks like what is here now
+        If(walks.greaterThan(0.5), () => {
+          const off = (at: any) => { const c: any = this.prevVP.mul(vec4(at, 1)).toVar(), h: any = this.histN.sample(vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5))).level(0).toVar(), e = abs(squash(max(h.rgb, 0)).sub(mean)).div(sd.add(0.01)).toVar(), z = float(1).div(max(h.a, 0.05)).toVar(); return max(max(e.x, e.y), e.z).add(smoothstep(0.01, 0.06, max(deep.y.sub(z), z.sub(deep.z)).div(deep.y)).mul(4)).toVar(); };
+          const stayed = off(wp), moved = off(wo);
+          If(stayed.add(0.5).lessThan(moved), () => { wo.assign(wp); walks.assign(smoothstep(0.4, 1.4, stayed)); still.assign(0); });
+        });
+        still.mulAssign(walks.oneMinus()); sd.mulAssign(pick(this.grip.slack));
+      }
       const cl: any = this.prevVP.mul(vec4(wo, 1)).toVar(), pu = vec2(cl.x.div(cl.w).mul(0.5).add(0.5), cl.y.div(cl.w).mul(-0.5).add(0.5)).toVar();
       const inside = step(0, pu.x).mul(step(pu.x, 1)).mul(step(0, pu.y)).mul(step(pu.y, 1)).mul(this.keep).toVar();
       // Sharp cubic read of the last picture
@@ -192,7 +216,23 @@ export class Post {
       // Pull stale colour back to what is there now
       const dv = old.sub(mean).toVar(), un = abs(dv.div(sd)), mx = max(max(un.x, un.y), un.z);
       old.assign(select(mx.greaterThan(1), mean.add(dv.div(mx)), old));
-      const res: any = mix(cur, old, inside.mul(float(1).sub(clamp(best.mul(0.17), 0.035, 0.2)))).toVar();
+      const share = hand ? max(best.mul(pick(this.grip.share)), pick(this.grip.least)) : clamp(best.mul(0.17), 0.035, 0.2), keep = inside.mul(float(1).sub(share)).toVar();
+      if (hand) {
+        // Where someone has just moved away, or the colour is far off, the old picture is dropped and the new one drawn softly, without steps
+        const was = float(1).div(max(this.histN.sample(pu).level(0).a, 0.05)).toVar(), gone = max(smoothstep(0.03, 0.12, max(deep.y.sub(was), was.sub(deep.z)).div(deep.y)), max(smoothstep(1.6, 5, mx).mul(0.6), smoothstep(0.7, 1.8, mx).mul(walks).mul(0.8))).toVar(), fresh = max(max(gone, inside.oneMinus()), walks.mul(0.85)).toVar();
+        // One small frame has stepped edges, so it is read along the edge, never across it
+        If(fresh.greaterThan(0.01), () => {
+          const tap = (o: any) => squash(max((texture(rt.texture, q.add(o).mul(this.inPx)).level(0) as any).rgb, 0)).toVar() as any, lum = (c: any) => dot(c, vec3(0.3, 0.6, 0.1));
+          const mc = tap(vec2(0, 0)), nw = lum(tap(vec2(-1, -1))).toVar(), ne = lum(tap(vec2(1, -1))).toVar(), sw = lum(tap(vec2(-1, 1))).toVar(), se = lum(tap(vec2(1, 1))).toVar(), lm = lum(mc).toVar();
+          const lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
+          const along: any = vec2(sw.add(se).sub(nw).sub(ne), nw.add(sw).sub(ne).sub(se)).toVar();
+          along.assign(clamp(along.div(min(abs(along.x), abs(along.y)).add(max(nw.add(ne).add(sw).add(se).mul(0.03), 0.008))), -6, 6));
+          const a = tap(along.mul(-1 / 6)).add(tap(along.mul(1 / 6))).mul(0.5).toVar(), b = a.mul(0.5).add(tap(along.mul(-0.5)).add(tap(along.mul(0.5))).mul(0.25)).toVar(), lb = lum(b).toVar();
+          cur.assign(mix(cur, select(lb.lessThan(lo).or(lb.greaterThan(hi)), a, b), fresh));
+        });
+        keep.mulAssign(gone.oneMinus()); mid.assign(float(1).div(mix(deep.x.div(max(sum.w, 1e-6)), clamp(was, deep.y, deep.z), keep)));
+      }
+      const res: any = mix(cur, old, keep).toVar();
       return vec4(res.div(max(float(1).sub(max(max(res.x, res.y), res.z)), 0.008)), mid);
     })());
     const X = src(this.auxB), up0 = src(this.up[0]), up1 = src(this.up[1]), up2 = src(this.up[2]), up3 = src(this.up[3]), bk = src(this.boke), dn1 = src(this.down[1]), dn2 = src(this.down[2]), dn4 = src(this.down[4]), PST = src(this.past);
@@ -289,7 +329,9 @@ export class Post {
 
   private onSize: (() => void)[] = [];
   // Scene size, then the size the finished picture is gathered at
-  resize(sw: number, sh: number, w = sw, h = sh, smooth = false) {
+  resize(sw: number, sh: number, w = sw, h = sh, smooth = false, soft = Math.min(1, (sw * 1.35) / w)) {
+    // A touch screen carries its picture over to the new size, so nobody sees the change
+    if (this.hand && this.temporal && (this.hist[0].width !== w || this.hist[0].height !== h) && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); this.hist = [target(), target()]; }
     U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0;
     const n = smooth ? 1 : 4;
     if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); }
@@ -298,7 +340,7 @@ export class Post {
     this.views.forEach((v) => (v.value = smooth ? this.hist[0].texture : this.rt.texture));
     this.past.setSize(w, h); this.held.setSize(w, h);
     // Soft passes need no more pixels than the scene itself had
-    const sh2 = Math.min(1, (sw * 1.35) / w), f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * sh2) / k)), Math.max(2, Math.round((h * sh2) / k)));
+    const f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * soft) / k)), Math.max(2, Math.round((h * soft) / k)));
     f(this.aux, 2); f(this.auxB, 2); f(this.boke, 2);
     this.down.forEach((t, i) => f(t, 2 << i)); this.up.forEach((t, i) => f(t, 2 << i));
     f(this.gap, 24); f(this.gapB, 24);
@@ -327,6 +369,8 @@ export class Post {
   private last = new THREE.Vector3(1e9, 0, 0); private lastDir = new THREE.Vector3(); private vp = new THREE.Matrix4();
   private follow() {
     this.movers.forEach((m, i) => { const q = this.moves[i], w = m.o.matrixWorld; q.by.value.copy(w).invert().premultiply(q.was); const p = v3.copy(m.c).applyMatrix4(w); q.at.value.set(p.x, p.y, p.z, m.r); });
+    const c = this.crowd.value.set(0, 0, 0, 0), n = this.moves.length; for (const { at } of this.moves) { c.x += at.value.x / n; c.y += at.value.y / n; c.z += at.value.z / n; }
+    for (const { at: { value: a } } of this.moves) c.w = Math.max(c.w, Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z) + a.w);
   }
   forget() { this.keep.value = 0; this.last.x = 1e9; }
   private gather(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
@@ -334,10 +378,12 @@ export class Post {
     const d = cam.getWorldDirection(new THREE.Vector3());
     // A cut starts a fresh picture
     this.keep.value = this.last.distanceTo(cam.position) < 0.6 && d.dot(this.lastDir) > 0.97 ? 1 : 0;
+    this.rest.value = this.last.distanceTo(cam.position) < 1e-5 && d.dot(this.lastDir) > 1 - 1e-9 ? 1 : 0;
     this.last.copy(cam.position); this.lastDir.copy(d); this.follow();
-    this.histN.value = this.hist[this.flip].texture; this.flip ^= 1;
+    this.histN.value = (this.kept ?? this.hist[this.flip]).texture; this.flip ^= 1;
     r.setRenderTarget(this.hist[this.flip]); this.qTemporal.render(r);
     this.views.forEach((v) => (v.value = this.hist[this.flip].texture));
+    this.kept?.dispose(); this.kept = null;
     this.movers.forEach((m, i) => this.moves[i].was.copy(m.o.matrixWorld));
     this.prevVP.value.copy(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.frame++;
   }
