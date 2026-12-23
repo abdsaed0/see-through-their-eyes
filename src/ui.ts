@@ -3,6 +3,15 @@ import { COND, type Cond } from './render/post';
 
 const el = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
 
+const safe = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/(https?:\/\/[^\s|)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+function page(md: string) {
+  return md.replace(/\r/g, '').split(/\n{2,}/).map((b) => {
+    if (b.startsWith('#')) { const n = b.match(/^#+/)![0].length; return `<h${n + 1}>${safe(b.slice(n + 1))}</h${n + 1}>`; }
+    if (b.startsWith('|')) return `<ul>${b.split('\n').slice(2).map((r) => { const [a, u, l, c] = r.split('|').slice(1, -1).map((x) => safe(x.trim())); return `<li><b>${a}</b><span>${u}</span><span>${l}</span><span>${c}</span></li>`; }).join('')}</ul>`;
+    return `<p>${safe(b)}</p>`;
+  }).join('');
+}
+
 export class UI {
   open = el(`<section class="layer scrim open on"><div class="in"><h1>See Through Their Eyes</h1>
     <div class="load" role="progressbar" aria-label="Loading"><p>Building the street</p><i><b></b></i></div>
@@ -11,7 +20,8 @@ export class UI {
   end = el(`<section class="layer end"><div class="in"><p class="big">At least 2.2 billion people live with a vision impairment.</p>
     <p class="mid">At least 1 billion of those cases could have been prevented or still need care.</p>
     <p class="sm src">Source: World Health Organization, 2026</p><p class="sm">Artistic simulations. Everyone sees differently.</p><p class="sm">Made by Abdsaed with Claude Opus 5.6</p>
-    <div class="acts"><button class="link" data-go="again">Watch again</button><button class="link" data-go="explore">Explore</button></div></div></section>`);
+    <div class="acts"><button class="link" data-go="again">Watch again</button><button class="link" data-go="explore">Explore</button></div><button class="small" data-go="credits">Credits</button></div></section>`);
+  credits = el('<dialog class="credits" aria-label="Credits"><button class="close" data-go="closecredits">Close</button><div class="text"></div></dialog>') as HTMLDialogElement;
   exp = el(`<section class="layer scrim exp"><button class="back" data-go="home">Back</button><div class="cap"><h2></h2><p></p></div>
     <div class="bar" role="slider" tabindex="0" aria-label="Compare clear sight with the condition" aria-valuemin="0" aria-valuemax="100"></div><span class="side a">Clear sight</span><span class="side b"></span>
     <nav class="names" aria-label="Conditions">${COND.map((c) => `<button data-c="${c}" aria-pressed="false">${CAPTIONS[c][0]}</button>`).join('')}</nav></section>`);
@@ -19,13 +29,20 @@ export class UI {
   private last: Cond | null = null;
 
   constructor(go: (a: string) => void, pick: (c: Cond) => void, drag: (x: number) => void) {
-    document.body.append(this.film, this.exp, this.end, this.open, this.tools);
+    document.body.append(this.film, this.exp, this.end, this.open, this.tools, this.credits);
+    this.credits.addEventListener('click', (e) => { if (e.target === this.credits) this.credits.close(); });
     document.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go],[data-c]'); if (b) b.dataset.c ? pick(b.dataset.c as Cond) : go(b.dataset.go ?? 'play'); });
     const move = (e: PointerEvent) => drag(e.clientX / innerWidth);
     let held = false;
     addEventListener('pointerdown', (e) => { if (!this.exp.classList.contains('on') || (e.target as HTMLElement).closest('button')) return; held = true; move(e); });
     addEventListener('pointermove', (e) => { if (held) move(e); });
     for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { held = false; });
+  }
+  // The credits file itself, so the page and the project never disagree
+  async openCredits() {
+    const box = this.credits.querySelector('.text')!;
+    if (!box.childElementCount) box.innerHTML = page((await import('../CREDITS.md?raw')).default);
+    this.credits.showModal(); this.credits.scrollTop = 0;
   }
   progress(k: number) { (this.open.querySelector('.load b') as HTMLElement).style.transform = `scaleX(${k})`; this.open.querySelector('.load')!.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
   ready() { this.open.querySelector('.load')!.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }

@@ -51,13 +51,16 @@ export class Post {
 
   // Steady picture gathered over several slightly shifted frames
   private hist = [target(), target()]; private flip = 0; private prevVP: any = uniform(new THREE.Matrix4()); private jit = uniform(new THREE.Vector2()); private inPx = uniform(new THREE.Vector2(1, 1)); private outPx = uniform(new THREE.Vector2(1, 1));
-  private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720;
+  private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720; outW = 1280;
+  // Used only by the film export
+  out: THREE.RenderTarget | null = null; nudge: [number, number] | null = null; spin = uniform(0);
   // Things that move by themselves, followed so their old picture moves with them
   movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
-  private moves = Array.from({ length: 4 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
-  aux = target(); auxB = target(); boke = target(); past = target();
+  private moves = Array.from({ length: 10 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
+  aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
+  private gap = target(); private gapB = target(); private qGap; private qGapB;
   private qAux; private qAuxB; private qDown: THREE.QuadMesh[]; private qUp: THREE.QuadMesh[]; private qBoke; private qFinal; private qPast;
 
   constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture) {
@@ -67,7 +70,7 @@ export class Post {
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
     this.qAux = quad(Fn(() => {
       const uv = screenUV, d = S(uv).a.toVar(), dir = ray(uv), z = d.div(length(dir)).toVar(), iz = float(1).div(max(z, 0.05)).toVar();
-      const j = ign(floor(screenCoordinate.xy)).toVar(), occ = float(0).toVar();
+      const j = ign(floor(screenCoordinate.xy).add(this.spin)).toVar(), occ = float(0).toVar();
       const invZ = (o: any) => { const u2 = uv.add(o); return length(ray(u2)).div(max(S(u2).a, 0.05)); };
       for (const [rad, wt] of [[0.34, 0.42], [0.08, 0.4]]) {
         const rr = clamp(float(rad).mul(iz).mul(0.5).div(this.tanH.y), 0.004, 0.09).toVar();
@@ -143,7 +146,24 @@ export class Post {
       return vec4(sum.div(wt), c0);
     })());
 
-    this.qPast = quad(S(screenUV));
+    this.qPast = quad(texture(this.held.texture, screenUV));
+
+    // Glaucoma: what is missing (x) and the softening around it (y), fixed to the gaze
+    const lost = (q: any) => texture(field, q.mul(vec2(mix(0.75, 0.56, step(1, this.aspect)), 0.62)).add(0.5)).level(0).xy;
+    // Each gap is filled only with colours from outside it, nearest first
+    const far = 96, web = uniformArray(Array.from({ length: far }, (_, i) => { const r = 0.42 * ((i + 0.5) / far) ** 0.7; return new THREE.Vector3(Math.cos(i * 2.399963) * r, Math.sin(i * 2.399963) * r, 1 / (r * r + 0.0016) ** 2); }), 'vec3'), D3 = src(this.down[3]);
+    this.qGap = quad(Fn(() => {
+      const uv = screenUV, sc = min(this.aspect, 1).toVar(), sum = vec3(0).toVar(), wt = float(0).toVar();
+      Loop({ start: int(0), end: int(far) }, ({ i }: any) => {
+        const o = web.element(i), u2 = uv.add(o.xy.mul(sc).div(vec2(this.aspect, 1))).toVar(), m = lost(u2.sub(this.gaze).mul(vec2(this.aspect, 1)).div(sc)), e = smoothstep(0, 0.03, min(min(u2.x, u2.y), min(u2.x.oneMinus(), u2.y.oneMinus())));
+        const s = D3(clamp(u2, 0.005, 0.995)).rgb.toVar(), k = pow(max(m.x.oneMinus(), 0), 2).add(0.002).mul(e.add(0.001)).mul(o.z).div(dot(s, vec3(0.3, 0.6, 0.1)).add(0.5));
+        sum.addAssign(s.mul(k)); wt.addAssign(k);
+      });
+      return vec4(sum.div(wt), 1);
+    })());
+    const tent = (t: THREE.RenderTarget, st: number) => { const f = src(t), px = texel(t); return (uv: any) => { let q: any = null; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const v = f(uv.add(px.mul(vec2(x, y)).mul(st))).rgb.mul((2 - Math.abs(x)) * (2 - Math.abs(y)) / 16); q = q ? q.add(v) : v; } return q; }; };
+    const gapA = tent(this.gap, 2), gapF = tent(this.gapB, 1);
+    this.qGapB = quad(Fn(() => vec4(gapA(screenUV), 1))());
 
     // Rebuild a full picture from jittered low-resolution frames
     this.histN = texture(this.hist[0].texture);
@@ -204,14 +224,19 @@ export class Post {
 
       const gl = W.glaucoma.mul(side).toVar();
       If(gl.greaterThan(0.001), () => {
-        const f = texture(field, gv.mul(vec2(mix(0.75, 0.56, step(1, this.aspect)), 0.62)).add(0.5)).level(0).toVar(), a = smoothstep(gl.oneMinus(), gl.oneMinus().add(0.35), f.x.mul(0.65)).mul(f.x), b = f.y.mul(gl);
-        c.assign(mix(c, dn1(uv).rgb, smoothstep(0.05, 0.4, b)));
-        c.assign(mix(c, up2(uv).rgb, smoothstep(0.3, 0.8, b)));
-        // The brain paints the gap with whatever surrounds it
-        const wq = uv.add(f.zw.sub(0.5).mul(0.05)), o = (x: number, y: number, t: any = dn2) => t(clamp(wq.add(vec2(x, y).div(vec2(max(this.aspect, 1), 1))), 0.01, 0.99)).rgb;
-        const near = o(-0.25, 0.09, dn1).add(o(0.17, 0.05, dn1)).add(o(-0.03, 0.17, dn1)).div(3);
-        const fill = o(-0.21, 0.03).add(o(0.2, 0.02)).add(o(-0.27, 0.06)).add(o(0.26, 0.04)).add(o(0.02, 0.17)).div(5).mul(0.45).add(near.mul(0.55));
-        c.assign(mix(c, fill, a));
+        // Detail softens step by step, then the surrounding colours close the gap
+        const f = lost(gv).toVar(), b = f.y.mul(gl).toVar();
+        // Blurred pictures hold no contact shading, so they are darkened to match
+        const lum = (q: any) => dot(q, vec3(0.3, 0.6, 0.1)), even = (q: any) => q.mul(mix(0.8, 1, smoothstep(0.2, 1.5, lum(q)))), deep = up2(uv).rgb.toVar();
+        const calm = c.toVar();
+        c.assign(mix(c, even(up0(uv).rgb), smoothstep(0.02, 0.2, b)));
+        c.assign(mix(c, even(soft), smoothstep(0.12, 0.42, b)));
+        c.assign(mix(c, even(deep), smoothstep(0.35, 0.75, b)));
+        // On the ground nothing is guessed: what stood there was never drawn, so the bare paving only loses its detail
+        const low: any = smoothstep(0.02, 0.08, gv.y).mul(smoothstep(-0.06, 0.03, gv.x)).toVar(), fill = even(gapF(uv)).toVar();
+        const floor = even(mix(mix(up0(uv).rgb, soft, smoothstep(0.1, 0.6, b)), deep, smoothstep(0.55, 1, b).mul(0.45)));
+        const wall = fill.mul(pow(clamp(lum(deep).div(max(lum(wide), 0.01)), 0.7, 1.35), float(0.45)));
+        c.assign(mix(mix(c, wall, f.x.mul(smoothstep(0.35, 1, gl))), mix(calm, floor, smoothstep(0, 0.8, b)), low));
       });
 
       const re = W.retina.mul(side).toVar();
@@ -252,9 +277,10 @@ export class Post {
         const m = vec3(dot(c, vec3(0.367322, 0.860646, -0.227968)), dot(c, vec3(0.280085, 0.672501, 0.047413)), dot(c, vec3(-0.01182, 0.04294, 0.968881)));
         c.assign(mix(c, max(m, 0), de));
       });
-      If(this.dissolve.greaterThan(0.001), () => { c.assign(mix(c, PST(uv0).rgb, this.dissolve)); });
       c.mulAssign(this.exposure);
       const o: any = toSRGB(film(c)).toVar();
+      // The finished old picture melts into the new one, so its eyesight stays with it
+      If(this.dissolve.greaterThan(0.001), () => { o.assign(mix(o, PST(uv0).rgb, this.dissolve)); });
       const gn = ign(screenCoordinate.xy.add(mod(floor(this.seed.mul(24)), 61).mul(5.3))).sub(0.5);
       o.addAssign(gn.mul(0.02));
       return vec4(o.mul(this.fade), 1);
@@ -264,24 +290,33 @@ export class Post {
   private onSize: (() => void)[] = [];
   // Scene size, then the size the finished picture is gathered at
   resize(sw: number, sh: number, w = sw, h = sh, smooth = false) {
-    U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.frame = 0; this.keep.value = 0;
+    U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0;
     const n = smooth ? 1 : 4;
     if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); }
     this.rt.setSize(sw, sh); this.inPx.value.set(1 / sw, 1 / sh); this.outPx.value.set(1 / w, 1 / h);
     this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4)));
     this.views.forEach((v) => (v.value = smooth ? this.hist[0].texture : this.rt.texture));
-    this.past.setSize(w, h);
+    this.past.setSize(w, h); this.held.setSize(w, h);
     // Soft passes need no more pixels than the scene itself had
     const sh2 = Math.min(1, (sw * 1.35) / w), f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * sh2) / k)), Math.max(2, Math.round((h * sh2) / k)));
     f(this.aux, 2); f(this.auxB, 2); f(this.boke, 2);
     this.down.forEach((t, i) => f(t, 2 << i)); this.up.forEach((t, i) => f(t, 2 << i));
+    f(this.gap, 24); f(this.gapB, 24);
     this.px.value.set(1 / this.aux.width, 1 / this.aux.height);
     this.onSize.forEach((g) => g());
   }
-  snapshot(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) { if (this.temporal) this.gather(r, cam); r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null); }
+  // Keeps the finished picture that finish() draws, for a dissolve
+  hold(r: THREE.WebGPURenderer, finish: () => void) { const was = this.out; this.out = this.held; finish(); this.out = was; r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null); }
+  compileHold(r: THREE.WebGPURenderer) { return this.ask(r, (go) => { go(this.qFinal, this.held); go(this.qPast, this.past); }); }
+  private ask(r: THREE.WebGPURenderer, f: (go: (q: THREE.QuadMesh, t: THREE.RenderTarget | null) => void) => void) {
+    const all: Promise<unknown>[] = [];
+    f((q, t) => { r.setRenderTarget(t); q.render({ render: (o: THREE.Object3D, c: THREE.Camera) => { all.push(r.compileAsync(o, c)); } } as unknown as THREE.WebGPURenderer); });
+    r.setRenderTarget(null); return Promise.all(all);
+  }
 
   // Shift the camera by part of a pixel; returns the undo
   jitter(cam: THREE.PerspectiveCamera) {
+    if (this.nudge) { const [x, y] = this.nudge; cam.updateProjectionMatrix(); cam.projectionMatrix.elements[8] -= 2 * x * this.inPx.value.x; cam.projectionMatrix.elements[9] += 2 * y * this.inPx.value.y; cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); return; }
     if (!this.temporal) return;
     const hal = (i: number, b: number) => { let f = 1, v = 0; while (i > 0) { f /= b; v += f * (i % b); i = Math.floor(i / b); } return v - 0.5; }, i = (this.frame % 24) + 1, x = hal(i, 2), y = hal(i, 3);
     this.jit.value.set(x * this.inPx.value.x, y * this.inPx.value.y);
@@ -307,6 +342,13 @@ export class Post {
     this.prevVP.value.copy(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.frame++;
   }
 
+  // Every pass asked for at once, so the graphics driver can build them side by side
+  compile(r: THREE.WebGPURenderer) {
+    return this.ask(r, (go) => {
+      if (this.temporal) go(this.qTemporal, this.hist[0]);
+      go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qGap, this.gap); go(this.qGapB, this.gapB); go(this.qFinal, null);
+    });
+  }
   render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
     this.aspect.value = cam.aspect;
     const th = Math.tan((cam.fov * Math.PI) / 360);
@@ -318,8 +360,9 @@ export class Post {
     this.qDown.forEach((q, i) => go(q, this.down[i]));
     for (let i = 3; i >= 0; i--) go(this.qUp[i], this.up[i]);
     if (this.w.myopia.value > 0.001 || this.aperture.value > 0) go(this.qBoke, this.boke);
-    r.setRenderTarget(null);
-    this.qFinal.render(r);
+    if (this.w.glaucoma.value > 0.001) { go(this.qGap, this.gap); go(this.qGapB, this.gapB); }
+    r.setRenderTarget(this.out);
+    this.qFinal.render(r); r.setRenderTarget(null);
   }
 }
 export { sqrt };

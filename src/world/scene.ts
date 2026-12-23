@@ -6,6 +6,7 @@ import { T, U } from '../render/env';
 import { contactNode, glassNode, haze, sat, skyLod, stainNode, surfaceNode, swayNode } from '../render/light';
 import { LAYER_STATIC } from '../render/core';
 import { levels } from '../render/lod';
+import { fruitMesh } from './fruit';
 import { SEA_Y } from './layout';
 
 export function toGeometry(d: MeshData) {
@@ -31,8 +32,7 @@ export const blend = { transparent: true, depthWrite: false, blending: THREE.Cus
 
 export const lift = { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 } as const;
 
-export function buildScene(d: StreetData, signTex: THREE.Texture) {
-  const scene = new THREE.Scene();
+export function buildScene(d: Omit<StreetData, 'boxes'>, signTex: THREE.Texture, scene: THREE.Scene) {
   const put = (md: MeshData, m: THREE.Material, cast = true) => {
     const o = new THREE.Mesh(toGeometry(md), m);
     o.matrixAutoUpdate = false;
@@ -44,15 +44,15 @@ export function buildScene(d: StreetData, signTex: THREE.Texture) {
   const cloth = flat(surfaceNode({ cloth: true }), { side: THREE.DoubleSide, positionNode: swayNode() });
   d.chunks.forEach((c) => put(c, wall));
   d.ground.forEach((c) => put(c, ground));
-  put(d.cloth, cloth);
-  if (d.foliage.idx.length) put(d.foliage, cloth);
+  [...d.cloth, ...d.foliage].forEach((c) => put(c, cloth));
   if (d.signs.idx.length) {
-    const ink = flat(surfaceNode({ alpha: () => texture(signTex, uv()).a.mul(mix(1, smoothstep(0.3, 0.46, texture(T.macro, positionWorld.zy.mul(1.7)).w.add(0.12)), attribute('surf', 'vec4').z.greaterThan(0.1).select(0.85, 0.15))) }), { ...blend });
+    const ink = flat(surfaceNode({ alpha: () => texture(signTex, uv()).r.mul(mix(1, smoothstep(0.3, 0.46, texture(T.macro, positionWorld.zy.mul(1.7)).w.add(0.12)), attribute('surf', 'vec4').z.greaterThan(0.1).select(0.85, 0.15))) }), { ...blend });
     put(d.signs, ink, false);
   }
   put(d.stains, flat(stainNode(), { ...blend }), false).renderOrder = 1;
   put(d.contact, flat(contactNode(), { ...blend, ...lift }), false).renderOrder = 1;
   put(d.glass, flat(glassNode(), { ...blend }), false).renderOrder = 2;
+  d.fruit.forEach((a, cell) => a && [1, 2].forEach((step) => { const m = fruitMesh(cell, a, step, true); if (m) { m.layers.enable(LAYER_STATIC); scene.add(m); } }));
   scene.add(skyDome(), sea());
   return scene;
 }

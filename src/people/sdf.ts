@@ -1,6 +1,5 @@
 export const len = (a: number, b: number, c = 0) => Math.sqrt(a * a + b * b + c * c);
 export const smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-export const smax = (a: number, b: number, k: number) => -smin(-a, -b, k);
 export const ell = (x: number, y: number, z: number, a: number, b: number, c: number) => {
   const k0 = len(x / a, y / b, z / c), k1 = len(x / (a * a), y / (b * b), z / (c * c));
   return k1 < 1e-6 ? -Math.min(a, b, c) : (k0 * (k0 - 1)) / k1;
@@ -86,17 +85,4 @@ export function mesh(f: Field, X: Float64Array, Y: Float64Array, Z: Float64Array
     nor[i * 3] = gx; nor[i * 3 + 1] = gy; nor[i * 3 + 2] = gz;
   }
   return { pos: P, nor, idx: new Uint32Array(idx) };
-}
-
-// Area-weighted normals after a deformation
-export function recompute(pos: Float32Array, idx: Uint32Array) {
-  const n = new Float32Array(pos.length);
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
-    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const i of [a, b, c]) { n[i] += x; n[i + 1] += y; n[i + 2] += z; }
-  }
-  for (let i = 0; i < n.length; i += 3) { const l = len(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
-  return n;
 }

@@ -1,8 +1,8 @@
 import { clamp, fbm2, smooth, tile, tileFbm, worley2 } from './noise';
 
-export const TEX = 512;
-export const LAYER = { plaster: 0, stone: 1, wood: 2, cloth: 3, metal: 4, straw: 5, skin: 6, fruit: 7 } as const;
-export const LAYERS = 8;
+export const TEX = 1024;
+export const LAYER = { plaster: 0, stone: 1, wood: 2, cloth: 3, metal: 4, straw: 5, skin: 6 } as const;
+export const LAYERS = 7;
 
 type Texel = [height: number, mask: number];
 
@@ -97,7 +97,7 @@ function heightToTexels(h: Float32Array, m: Float32Array, n: number, s: number) 
 }
 
 export function makeLayer(layer: number) {
-  const n = TEX, h = new Float32Array(n * n), m = new Float32Array(n * n);
+  const n = 512, h = new Float32Array(n * n), m = new Float32Array(n * n);
   const f = recipes[layer];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const [a, b] = f((x + 0.5) / n, (y + 0.5) / n);

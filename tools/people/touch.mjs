@@ -1,0 +1,15 @@
+// Lays a palm on the clothed body: measures the posed model and moves hand and fingers until they touch
+import fs from 'fs';
+import { BI, V, solve } from './mocap.mjs';
+import { hand, lay } from './hands.mjs';
+export function pack(name) { const b = fs.readFileSync(`art/people/${name}.bin`), l = b.readUInt32LE(0), h = JSON.parse(b.subarray(4, 4 + l)), T = { Float32: Float32Array, Uint16: Uint16Array, Uint8: Uint8Array, Uint32: Uint32Array, Int16: Int16Array }, a = {}; for (const [k, [t, o, n]] of Object.entries(h.arrays)) a[k] = new T[t](b.buffer.slice(b.byteOffset + 4 + l + o, b.byteOffset + 4 + l + o + n * T[t].BYTES_PER_ELEMENT)); return { ...h, a }; }
+export function posed(p, f, list) { const P = solve(p.at, f.w, f.hip), A = p.a, v = new V(), n = new V(); return list.map((i) => { const o = new V(), m = new V(); for (let k = 0; k < 4; k++) { const w = A.sw[i * 4 + k] / 65535, b = A.si[i * 4 + k]; if (!w) continue; o.addScaledVector(v.set(A.pos[i * 3] - p.at[b][0], A.pos[i * 3 + 1] - p.at[b][1], A.pos[i * 3 + 2] - p.at[b][2]).applyQuaternion(f.w[b]).add(P[b]), w); m.addScaledVector(n.set(A.nor[i * 3], A.nor[i * 3 + 1], A.nor[i * 3 + 2]).applyQuaternion(f.w[b]), w); } return { p: o, n: m.normalize(), i }; }); }
+export function rest(at, f, s, { from, q, N, bend, spread, thumb }) {
+  const p = pack('grandmother'), used = new Map(); p.groups.forEach(([a, c, g]) => { for (let i = a; i < a + c; i++) used.set(p.a.idx[i], p.parts[g].kind); }); const all = [...used.keys()], bone = (i) => p.a.si[i * 4], nm = Object.keys(BI);
+  const cloth = posed(p, f, all.filter((i) => /^(cardigan|scarf|band|skirt)$/.test(used.get(i)) && !/^(arm|fore|hand|clav)/.test(nm[bone(i)]))).filter((v) => v.p.distanceTo(from) < 26), hv = all.filter((i) => used.get(i) === 'hands' && nm[bone(i)].endsWith(s)), part = (re) => hv.filter((i) => re.test(nm[bone(i)]));
+  const gap = (list, g) => { let m = 9; for (const v of posed(p, g, list)) { let d = 1e9, b; for (const c of cloth) { const x = c.p.distanceToSquared(v.p); if (x < d) { d = x; b = c; } } if (d < 40) m = Math.min(m, v.p.clone().sub(b.p).dot(b.n)); } return m; }, copy = () => ({ w: f.w.map((x) => x.clone()), hip: f.hip });
+  const B = bend.map((x) => x && [...x]), pose = (d) => { const g = copy(); hand(at, g, s, from.clone().addScaledVector(N, d), q, 1); lay(at, g, s, 1, { bend: B, spread, thumb }); return g; };
+  let d = -6; const palm = part(/^hand/); while (d < 12 && gap(palm, pose(d)) > 0.15) d += 0.25; const res = [];
+  for (let a = 1; a < 5; a++) { const L = part(new RegExp('^f' + a)); let best = -0.9; for (let x = -0.9; x < 0.68; x += 0.06) { B[a] = [bend[a][0] + x, bend[a][1] + x * 0.35, bend[a][2] + x * 0.2]; if (gap(L, pose(d)) > 0.1) best = x; else break; } B[a] = [bend[a][0] + best, bend[a][1] + best * 0.35, bend[a][2] + best * 0.2].map((x) => +x.toFixed(2)); res.push(+gap(L, pose(d)).toFixed(2)); }
+  return { d, bend: B, palm: +gap(palm, pose(d)).toFixed(2), fingers: res, thumb: +gap(part(/^f0/), pose(d)).toFixed(2) };
+}

@@ -14,6 +14,10 @@ function shadowTarget(size: number) {
   return rt;
 }
 
+// The sun is a small disc; the film export samples all of it
+const lean = sun.clone(), sideA = new THREE.Vector3(0, 1, 0).cross(sun).normalize(), sideB = sun.clone().cross(sideA);
+const wide = new THREE.Vector2();
+export const leanSun = (x: number, y: number) => { wide.set(x, y); lean.copy(sun).addScaledVector(sideA, x * 0.0047).addScaledVector(sideB, y * 0.0047).normalize(); };
 export class Shadows {
   still: THREE.RenderTarget; hero: THREE.RenderTarget;
   private cam = new THREE.OrthographicCamera(); private hcam = new THREE.OrthographicCamera();
@@ -27,7 +31,7 @@ export class Shadows {
   }
   private aim(cam: THREE.OrthographicCamera, c: THREE.Vector3, w: number, h: number, depth: number, out: { value: THREE.Matrix4 }) {
     cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2; cam.near = 0; cam.far = depth;
-    cam.position.copy(c).addScaledVector(sun, depth / 2);
+    cam.position.copy(c).addScaledVector(lean, depth / 2);
     cam.lookAt(c); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
     // Own matrix to 0..1 so both backends agree
     const p = new THREE.Matrix4().set(1 / w, 0, 0, 0.5, 0, -1 / h, 0, 0.5, 0, 0, -1 / depth, 0, 0, 0, 0, 1);
@@ -39,6 +43,12 @@ export class Shadows {
     r.setRenderTarget(rt); r.render(s, cam); r.setRenderTarget(null);
     s.overrideMaterial = o; s.background = bg;
   }
+  // Ask for both shadow programs without waiting for them
+  compile(r: THREE.WebGPURenderer, s: THREE.Scene) {
+    const o = s.overrideMaterial; s.overrideMaterial = this.mat;
+    const all = [[this.cam, this.still], [this.hcam, this.hero]].map(([c, t]) => { r.setRenderTarget(t as THREE.RenderTarget); return r.compileAsync(s, c as THREE.Camera); });
+    r.setRenderTarget(null); s.overrideMaterial = o; return Promise.all(all);
+  }
   bake(r: THREE.WebGPURenderer, s: THREE.Scene) {
     this.aim(this.cam, new THREE.Vector3(0, 0.5, -29), 50, 42, 130, U.shadowM);
     this.draw(r, s, this.cam, this.still);
@@ -47,6 +57,8 @@ export class Shadows {
     U.heroOn.value = c ? 1 : 0;
     if (!c) return;
     this.aim(this.hcam, c, size, size, 12, U.heroM);
+    // About 1 cm of softness on faces and hands
+    const e = U.heroM.value.elements; e[12] += (wide.x * 0.009) / size; e[13] += (wide.y * 0.009) / size;
     this.draw(r, s, this.hcam, this.hero);
   }
 }

@@ -1,5 +1,5 @@
 import {
-  Fn, If, float, vec2, vec3, vec4, uv, attribute, positionWorld, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
+  Fn, If, log2, modelWorldMatrix, float, vec2, vec3, vec4, uv, attribute, positionWorld, positionLocal, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
   cross, dot, normalize, reflect, max, min, pow, exp, clamp, sqrt, abs, int, uniformArray, faceDirection, varying, atan, acos, sin, floor, fract, sign, select, length, step,
 } from './tsl';
 import * as THREE from 'three/webgpu';
@@ -101,7 +101,7 @@ export const bumped = (N0: N, P: N, st: N, xy: N) => {
   return normalize(N0.add(t.mul(xy.x.mul(k))).add(u.mul(xy.y.mul(k))));
 };
 
-export interface SurfOpt { ground?: boolean; cloth?: boolean; heroSelf?: boolean; albedoNode?: (a: N) => N; alpha?: N }
+export interface SurfOpt { local?: boolean; ground?: boolean; cloth?: boolean; heroSelf?: boolean; albedoNode?: (a: N) => N; alpha?: N }
 // One physically based surface for the whole street
 export function surfaceNode(o: SurfOpt = {}) {
   return Fn(() => {
@@ -114,23 +114,28 @@ export function surfaceNode(o: SurfOpt = {}) {
     const a: N = (texture(T.surf, st) as N).depth(layer).bias(U.mip).toVar();
     const b: N = (texture(T.surf, st.mul(4.3).add(0.37)) as N).depth(layer).bias(U.mip).toVar();
     const up = smoothstep(0.55, 0.8, abs(Ng.y));
-    const mUV = mix(vec2(P.z.add(P.x.mul(0.8)), P.y.negate()), P.xz, up);
+    // Things that move keep their own marks
+    const G: N = o.local ? positionLocal.add(vec3(1.7, 0.4, 2.3)) : P, mUV = mix(vec2(G.z.add(G.x.mul(0.8)), G.y.negate()), G.xz, up);
     const m: N = texture(T.macro, mUV.mul(0.19)).toVar(), m2: N = texture(T.macro, mUV.mul(0.83).add(0.31)).bias(U.mip).toVar();
     // Pits and pocks come in patches, never evenly
-    const pits: N = select(layer.lessThan(2), smoothstep(0.38, 0.72, m.y.mul(0.5).add(m2.x.mul(0.55))).mul(0.85).add(0.15), float(1)).toVar(), fruit = layer.equal(7);
-    const h = a.z.mul(0.65).add(b.z.mul(0.35)), cav = a.w.mul(0.7).add(b.w.mul(0.3)).mul(pits).mul(select(fruit, float(0), float(1)));
+    const pits: N = select(layer.lessThan(2), smoothstep(0.38, 0.72, m.y.mul(0.5).add(m2.x.mul(0.55))).mul(0.85).add(0.15), float(1)).toVar();
+    const h = a.z.mul(0.65).add(b.z.mul(0.35)), cav = a.w.mul(0.7).add(b.w.mul(0.3)).mul(pits);
     let alb: N = col.rgb.mul(col.rgb).toVar();
     // Large, medium and small tonal variation
     alb.mulAssign(mix(0.8, 1.16, m.x).mul(mix(0.86, 1.1, m2.x)).mul(mix(0.82, 1.12, h)));
     // Sun-faded and washed areas
     alb.assign(mix(alb, vec3(lum(alb)).mul(0.6).add(alb.mul(0.62)), smoothstep(0.42, 0.95, m.y.mul(0.55).add(m2.x.mul(0.5))).mul(wear)));
     alb.mulAssign(float(1).sub(m.z.mul(m2.z).mul(wear).mul(float(1).sub(up)).mul(0.5)));
-    const chip: N = smoothstep(0.0, 0.07, wear.mul(0.95).add(m.x.sub(0.5).mul(1.25)).add(m.y.sub(0.5).mul(0.22)).sub(m2.w.mul(0.42)).sub(h.mul(0.3)).sub(0.36)).toVar();
-    alb.assign(mix(alb, under.element(layer).mul(mix(0.7, 1.2, m2.w)), chip));
+    // Few large flakes with a crisp broken edge; the coat above throws a small shadow on what it uncovers
+    const fk: N = select(layer.equal(2), float(1.05), float(0.21)), low = (q: N) => (texture(T.macro, q.mul(fk).add(0.13)) as N).level(max(float(2.4), U.mip.add(2.2))).x, edge: N = m2.x.sub(0.5).mul(0.3).add(m2.w.sub(0.5).mul(0.08)).add(h.sub(0.5).mul(0.05)), base: N = wear.mul(0.8).sub(select(layer.equal(2), float(0.75), float(0.6))).add(edge);
+    // Cloth never peels
+    const ff: N = base.add(low(mUV).sub(0.5).mul(1.3)).toVar(), chip: N = (o.cloth ? float(0) : smoothstep(0, max(float(0.012), dFdx(ff).abs().add(dFdy(ff).abs())), ff)).toVar(), sunward: N = normalize(U.sunDir.add(vec3(0, 0.7, 0))), thick: N = select(layer.equal(2), float(0.004), float(0.016));
+    const lit2: N = base.add(low(mUV.add(vec2(sunward.z.add(sunward.x.mul(0.8)), sunward.y.negate()).mul(thick))).sub(0.5).mul(1.3)).toVar(), under2: N = chip.mul(smoothstep(0.012, -0.012, lit2)).mul(float(1).sub(up)).toVar();
+    alb.assign(mix(alb, under.element(layer).mul(mix(0.78, 1.15, m2.w)), chip)); alb.mulAssign(float(1).sub(under2.mul(0.5)));
+    alb.mulAssign(float(1).add(smoothstep(-0.03, -0.004, ff).mul(float(1).sub(chip)).mul(smoothstep(0, 0.02, lit2.sub(ff).negate()).mul(0.5)).mul(float(1).sub(up)).mul(select(layer.lessThan(2), float(0.3), float(0)))));
     // Paint chips leave a dark lip; paint also fills the grain
-    if (!o.cloth && !o.ground) alb.mulAssign(float(1).sub(chip.mul(float(1).sub(chip)).mul(1.5)));
+    if (!o.cloth && !o.ground) alb.mulAssign(float(1).sub(chip.mul(float(1).sub(chip)).mul(1.1)));
     alb.mulAssign(float(1).sub(cav.mul(0.42)));
-    alb.assign(select(fruit, mix(alb.mul(mix(0.84, 1.17, a.z)), alb.mul(1.35).add(vec3(0.1, 0.085, 0.045)), a.w.mul(0.62)), alb));
     if (o.albedoNode) alb = o.albedoNode(alb);
     let rough: N = sat(sf.y.add(chip.mul(0.2)).add(h.sub(0.5).mul(0.22)).add(cav.mul(0.12))).toVar();
     let nxy: N = a.xy.mul(2).sub(1).add(b.xy.mul(2).sub(1).mul(0.6)).mul(bump.element(layer)).toVar();
@@ -159,6 +164,19 @@ export function surfaceNode(o: SurfOpt = {}) {
       c.assign(c.mul(0.45).add(e.mul(alb).mul(1.5).mul(col.w)).add(U.sunCol.mul(alb).mul(pow(sat(dot(Nn, normalize(U.sunDir.add(V)))), float(8).div(rough.mul(rough))).mul(0.6)).mul(sunShadow(P, Ng))));
     });
     return vec4(haze(c, P), o.alpha ? o.alpha() : dist());
+  })();
+}
+
+// Scanned fruit: real skin colour and relief, lit softly and without a plastic shine
+export function fruitNode(tc: THREE.Texture, tn: THREE.Texture, size: number) {
+  return Fn(() => {
+    const P = positionWorld, V = normalize(cameraPosition.sub(P)), q: N = attribute('fq', 'vec4'), k: N = attribute('fi', 'vec4'), st = uv();
+    const turn = (v: N) => normalize(modelWorldMatrix.mul(vec4(v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2)), 0)).xyz);
+    // Stay inside each scan's own square, however far away
+    const lod = clamp(log2(max(length(dFdx(st)), length(dFdy(st))).mul(size)).sub(0.4), 0, 3.4);
+    const c: N = texture(tc, st).level(lod).rgb, Nn: N = turn((texture(tn, st).level(lod) as N).xyz.mul(2).sub(1)).toVar(), Ng: N = turn(attribute('normal', 'vec3')).toVar();
+    const alb = c.mul(k.y).mul(vec3(k.z.add(1), 1, float(1).sub(k.z))), ao = k.x.mul(mix(0.4, 1, smoothstep(-0.8, 0.35, Nn.y))), bloom = float(1).sub(lum(c)).mul(0.08);
+    return vec4(haze(shade({ P, N: Nn, Ng, V, albedo: alb, rough: sat(k.w.add(bloom)), f0: float(0.035), ao, soft: float(0.1), spec: ao.mul(0.8), shadowOffset: 0.012 }), P), dist());
   })();
 }
 

@@ -1,52 +1,21 @@
-import { buildStreet } from '../world/street';
-import type { Box } from '../world/layout';
-import { makeLayer, makeMacro } from './surfaces';
-import { makeField, makeFloaters } from './eyes';
-import { elderHair, elderHead, faceMaps, tearLine } from '../people/elder';
-import { elderBody, hand, person, type Kind } from '../people/body';
-import { elderScarf, printPattern } from '../people/scarf';
-import { makeSky, type V3 } from './sky';
-import { withLods } from './lod';
-import { bakeVolume } from './volume';
+import { decode } from './pack';
 
+const buffers = (a: Record<string, any>) => Object.values(a).map((x) => x.buffer);
+const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; };
 const tasks = {
-  layer: (n: number) => makeLayer(n),
-  macro: () => makeMacro(),
-  floaters: () => makeFloaters(),
-  field: () => makeField(),
-  elderHead: () => elderHead(),
-  elderHair: () => ({ strands: elderHair(), tear: tearLine() }),
-  faceMaps: () => faceMaps(),
-  elderScarf: () => elderScarf(),
-  elderBody: () => elderBody(),
-  hand: (a: { age: number; curl: number; tone: V3; step?: number }) => hand(a.age, a.curl, a.tone, a.step),
-  person: (k: Kind) => person(k),
-  print: () => printPattern(),
-  sky: () => makeSky(),
-  street: () => buildStreet(),
-  volume: (a: { boxes: Box[]; sky: Float32Array; sun: V3; k0: number; k1: number }) => bakeVolume(a.boxes, a.sky, a.sun, a.k0, a.k1),
+  pack: async (u: string) => { const r = await decode(await (await get(u)).arrayBuffer()); return [r, buffers(r.a)] as const; },
+  // Channels stored as grey planes under each other
+  planes: async (u: string) => {
+    // "#1024" asks for a sheet that size, whatever was stored
+    const want = Number(u.split('#')[1] ?? 0);
+    const im = await createImageBitmap(await (await get(u)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), w = im.width, h = im.height / 4, x = new OffscreenCanvas(w, im.height).getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(im, 0, 0); const d = new Uint32Array(x.getImageData(0, 0, w, h * 4).data.buffer), n = w * h; let o = new Uint32Array(n);
+    for (let i = 0; i < n; i++) o[i] = (d[i] & 255) | ((d[n + i] & 255) << 8) | ((d[2 * n + i] & 255) << 16) | (d[3 * n + i] << 24);
+    if (want > w) { const k = want / w, b = new Uint32Array(want * want); for (let y = 0; y < want; y++) { const r = Math.floor(y / k) * w; for (let x = 0; x < want; x++) b[y * want + x] = o[r + Math.floor(x / k)]; } o = b; }
+    return [new Uint8Array(o.buffer), [o.buffer]] as const;
+  },
 };
-export type Tasks = typeof tasks;
-
-// Every sizeable mesh leaves the worker with coarser versions for distance
-function lods(o: any, unit: number) {
-  if (Array.isArray(o)) o.forEach((v) => lods(v, unit));
-  else if (o && typeof o === 'object' && !ArrayBuffer.isView(o)) { if (o.pos && o.nor && o.idx instanceof Uint32Array) { if (o.idx.length > 6000) withLods(o, unit); } else Object.values(o).forEach((v) => lods(v, unit)); }
-}
-
-function buffers(o: unknown, out: Set<ArrayBuffer>) {
-  if (ArrayBuffer.isView(o)) out.add(o.buffer as ArrayBuffer);
-  else if (Array.isArray(o)) { if (typeof o[0] === 'object') o.forEach((v) => buffers(v, out)); } else if (o && typeof o === 'object') Object.values(o).forEach((v) => buffers(v, out));
-  return out;
-}
-
-self.onmessage = (e: MessageEvent) => {
-  const { id, task, arg } = e.data;
-  try {
-    const t0 = performance.now(), res = (tasks as any)[task](arg);
-    if (task === 'street') lods(res, 1); else if (/elder|hand|person/.test(task)) lods(res, 100);
-    (self as any).postMessage({ id, res, ms: performance.now() - t0 }, [...buffers(res, new Set())]);
-  } catch (err) {
-    self.postMessage({ id, err: String((err as Error)?.stack ?? err) });
-  }
+self.onmessage = async (e: MessageEvent) => {
+  const { id, task, arg } = e.data, t0 = performance.now();
+  try { const [res, move] = await (tasks as any)[task](arg); (self as any).postMessage({ id, res, ms: performance.now() - t0 }, move); } catch (err) { self.postMessage({ id, err: String((err as Error)?.stack ?? err) }); }
 };

@@ -14,9 +14,9 @@ console.log(JSON.stringify(await p.evaluate('window.__err||window.__info')));
 if (await p.evaluate('!window.__ready')) process.exit(1);
 let i = 0;
 for (const v of views.length ? views : [null]) {
-  if (v) await p.evaluate((v) => { const [a, t, f, tm, js] = v.split('>'); if (js) (0, eval)(js); const G = [window.__r.cast.gran.root.position.x, window.__r.cast.gran.root.position.y + 1.43, -55.2], rel = a[0] === '@';
+  if (v) await p.evaluate((v) => { const [a, t, f, tm, js] = v.split('>'); if (js) (0, eval)(js); const G = [-1.72, window.__film.ground(55.2) + 1.43, -55.2], rel = a[0] === '@';
     const A = a.replace('@', '').split(',').map(Number), B = t.split(',').map(Number);
-    if (rel) { const ry = window.__r.cast.gran.root.rotation.y, c = Math.cos(ry), s = Math.sin(ry); for (const v of [A, B]) { const [x, y, z] = v; v[0] = G[0] + x * c + z * s; v[1] = G[1] + y; v[2] = G[2] - x * s + z * c; } }
+    if (rel) { const ry = 1.08, c = Math.cos(ry), s = Math.sin(ry); for (const v of [A, B]) { const [x, y, z] = v; v[0] = G[0] + x * c + z * s; v[1] = G[1] + y; v[2] = G[2] - x * s + z * c; } }
     window.__look(A, B, Number(tm || 1), Number(f || 32.3));  }, v);
   await p.waitForTimeout(250);
   await p.screenshot({ path: views.length > 1 ? out.replace('.png', `${i++}.png`) : out });

@@ -2,4 +2,6 @@ node_modules
 dist
 .tmp
 screenshots
-tools
+docs
+videos
+PROGRESS.md

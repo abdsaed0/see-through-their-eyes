@@ -2,7 +2,7 @@ import { clamp, fbm3, rng, smooth, vnoise3, type Rng } from '../gen/noise';
 import { Geo, hex, mixc, tint, type RGB } from '../gen/geo';
 import type { V3 } from '../gen/sky';
 import { ground, groundXZ, rest, SEA_Y, type Box } from './layout';
-import { awning, basket, crate, fill, leafAt, signText } from './stall';
+import { awning, basket, crate, fill, leafAt, signText, type Bin } from './stall';
 import { axis, cap, chain, ell, mesh, smin } from '../people/sdf';
 
 const LEFT = -2.55, RIGHT = 2.55;
@@ -216,7 +216,7 @@ function cat(g: Geo) {
   for (const i of m.idx) g.idx.push(b + i);
 }
 
-export function props(at: (d: number) => Geo, cloth: Geo, signs: Geo, leaf: Geo, boxes: Box[]) {
+export function props(at: (d: number) => Geo, cloth: Geo, signs: Geo, leaf: Geo, boxes: Box[], fruit: Bin) {
   const r = rng(2025), ink = hex(0xe6dcc2), dark = hex(0x2a2f30);
   bread(at(3), r); cloths(at(9), cloth, r); nets(at(39), r); boats(at(60), r); headland(at(60));
 
@@ -245,18 +245,18 @@ export function props(at: (d: number) => Geo, cloth: Geo, signs: Geo, leaf: Geo,
   lamp(at(1), r, 1, 2.6, 2.9); lamp(at(10), r, -1, 10.7, 2.95); lamp(at(23), r, 1, 20.6, 2.95); lamp(at(30), r, -1, 27.9, 2.95); lamp(at(45), r, -1, 46.6, 2.9); lamp(at(53), r, -1, 52.4, 2.75);
 
   const K = ['bush', 'spike', 'flower', 'trail'] as const;
-  for (const [s, d, R, k, o] of [[1, 1.7, 0.2, 0, 0.3], [1, 2.25, 0.14, 2, 0.24], [-1, 1.3, 0.18, 1, 0.28], [-1, 8.6, 0.17, 2, 0.24], [-1, 10.45, 0.21, 0, 0.3], [-1, 11.05, 0.13, 3, 0.2], [1, 5.6, 0.18, 1, 0.26], [1, 14.6, 0.2, 0, 0.3], [1, 17.6, 0.17, 2, 0.24], [-1, 16.4, 0.16, 3, 0.22], [1, 20.5, 0.21, 1, 0.3], [1, 21.15, 0.15, 2, 0.22], [-1, 24.4, 0.2, 2, 0.28], [-1, 25.0, 0.14, 0, 0.2], [-1, 28.1, 0.22, 1, 0.32], [1, 27.5, 0.18, 0, 0.26], [1, 29.8, 0.16, 2, 0.24], [-1, 36.3, 0.2, 0, 0.28], [1, 41.4, 0.2, 2, 0.28], [1, 42.1, 0.15, 1, 0.22], [-1, 45.3, 0.21, 0, 0.3], [1, 45.0, 0.17, 2, 0.24], [-1, 49.2, 0.18, 1, 0.26], [-1, 52.8, 0.17, 2, 0.24], [-1, 53.25, 0.22, 0, 0.32]] as [number, number, number, number, number][]) pot(at(d), leaf, r, s * (2.5 - R - 0.03 - r() * 0.06), d, R, o, K[k]);
+  for (const [s, d, R, k, o] of [[1, 1.7, 0.2, 0, 0.3], [1, 2.25, 0.14, 2, 0.24], [-1, 1.3, 0.18, 1, 0.28], [-1, 8.6, 0.17, 2, 0.24], [-1, 10.45, 0.21, 0, 0.3], [-1, 11.05, 0.13, 3, 0.2], [1, 5.6, 0.18, 1, 0.26], [1, 14.6, 0.2, 0, 0.3], [1, 17.6, 0.17, 2, 0.24], [-1, 16.4, 0.16, 3, 0.22], [1, 20.5, 0.21, 1, 0.3], [1, 21.15, 0.15, 2, 0.22], [-1, 24.4, 0.2, 2, 0.28], [-1, 25.0, 0.14, 0, 0.2], [-1, 28.1, 0.22, 1, 0.32], [1, 27.5, 0.18, 0, 0.26], [1, 29.8, 0.16, 2, 0.24], [-1, 36.3, 0.2, 0, 0.28], [1, 39.85, 0.2, 2, 0.28], [1, 40.45, 0.15, 1, 0.22], [-1, 45.3, 0.21, 0, 0.3], [1, 45.0, 0.17, 2, 0.24], [-1, 49.2, 0.18, 1, 0.26], [-1, 52.8, 0.17, 2, 0.24], [-1, 53.25, 0.22, 0, 0.32]] as [number, number, number, number, number][]) pot(at(d), leaf, r, s * (2.5 - R - 0.03 - r() * 0.06), d, R, o, K[k]);
   // Pots on upper sills
   for (const [s, d, h] of [[-1, 6.2, 3.75], [-1, 12, 3.65], [1, 4.9, 3.35], [1, 14.7, 3.82], [-1, 25.4, 3.4], [-1, 41, 3.55]]) for (const o of [-0.22, 0.14]) pot(at(d), leaf, r, s * 2.46, d + o, 0.085, 0.13, 'trail', ground(d) + h);
   bougainvillea(at(23), leaf, r, -1, 23.3, 0.0, 4.3, 1.7, hex(0xb8486a)); bougainvillea(at(33), leaf, r, 1, 33.4, 0.0, 3.0, 1.9, hex(0xc4577a)); bougainvillea(at(48), leaf, r, -1, 47.3, 0.0, 4.2, 1.5, hex(0xcf7a4a));
 
   chair(at(16), r, 2.05, 16.7, -1.3, hex(0x4e7478)); chair(at(33), r, -2.1, 31.5, 1.25, hex(0x9a7a52)); chair(at(53), r, -2.05, 51.4, 1.45, hex(0x55788a));
-  basket(at(2), r, 1.9, groundXZ(1.9, -6.7) - 0.004, -6.7, 0.24, 0.3); basket(at(13), r, 1.95, groundXZ(1.95, -11.6) - 0.004, -11.6, 0.26, 0.34, 'lemon'); basket(at(13), r, 1.9, groundXZ(1.9, -12.3) - 0.004, -12.3, 0.22, 0.28, 'onion'); basket(at(34), r, -2.05, groundXZ(-2.05, -32.4) - 0.004, -32.4, 0.25, 0.32); basket(at(34), r, -1.98, groundXZ(-1.98, -33.1) - 0.004, -33.1, 0.21, 0.36);
+  basket(at(2), r, 1.9, groundXZ(1.9, -6.7) - 0.004, -6.7, 0.24, 0.3); basket(at(13), r, 1.95, groundXZ(1.95, -11.6) - 0.004, -11.6, 0.26, 0.34, 'lemon', fruit); basket(at(13), r, 1.9, groundXZ(1.9, -12.3) - 0.004, -12.3, 0.22, 0.28, 'onion', fruit); basket(at(34), r, -2.05, groundXZ(-2.05, -32.4) - 0.004, -32.4, 0.25, 0.32); basket(at(34), r, -1.98, groundXZ(-1.98, -33.1) - 0.004, -33.1, 0.21, 0.36);
   for (const [x, d] of [[2.0, 23.2], [2.0, 23.75], [-2.05, 43.0], [2.1, 38.4], [2.05, 39.0], [5.6, 58.4], [6.3, 58.9]]) rest(x, d, 0.31, 0.38, 0.8);
   for (const [x, d, s] of [[2.1, 13.9, 1], [1.95, 36.9, 0.9], [-2.1, 35.2, 1.05]]) rest(x, d, 0.3 * s, 0.3 * s, 0.8);
   for (const x of [-4.6, -1.0, 2.8, 6.4]) rest(x, 62.2, 0.24); rest(1.98, 9.05, 0.5, 0.9, 0.4); rest(-1.98, 3.55, 0.5, 0.95, 0.4);
   for (const [x, z] of [[-0.3, -0.65], [0.3, -0.65], [-0.3, 0.65], [0.3, 0.65]]) { rest(1.98 + x, 9.05 - z, 0.07); rest(-1.98 + x, 3.55 - z * 1.15, 0.07); }
-  for (const [x, d, k] of [[2.0, 23.2, 'orange'], [2.0, 23.75, 'tomato'], [-2.05, 43.0, 'lemon']] as const) { const g = at(d); g.push().at(x, groundXZ(x, -d) + 0.236, -d, 0.05, 0, -Math.sign(x) * -0.18); crate(g, r, 0.42, 0.16, 0.5); fill(g, r, 0.4, 0.48, 0.02, k, 2); g.pop(); g.push().at(x, groundXZ(x, -d) - 0.004, -d, 0.08); crate(g, r, 0.42, 0.22, 0.5); g.pop(); }
+  for (const [x, d, k] of [[2.0, 23.2, 'orange'], [2.0, 23.75, 'pomegranate'], [-2.05, 43.0, 'lemon']] as const) { const g = at(d); g.push().at(x, groundXZ(x, -d) + 0.236, -d, 0.05, 0, -Math.sign(x) * -0.18); crate(g, r, 0.42, 0.16, 0.5); fill(fruit, g, r, 0.4, 0.48, 0.02, k, 2); g.pop(); g.push().at(x, groundXZ(x, -d) - 0.004, -d, 0.08); crate(g, r, 0.42, 0.22, 0.5); g.pop(); }
   // Broom, crate stack and sacks
   at(26).push().at(2.38, ground(25.7), -25.7, 0, 0.0, -0.16).mat('wood', hex(0xa3835a), 0.8, 0.3).tube([[0, 0.25, 0], [0, 1.45, 0]], 0.013, 6).mat('straw', hex(0xb79a5e), 0.95).lathe([[0.1, 0], [0.075, 0.18], [0.03, 0.32], [0, 0.33]], 10).pop();
   for (const [x, d, s] of [[2.1, 13.9, 1], [1.95, 36.9, 0.9], [-2.1, 35.2, 1.05]]) at(d).push().at(x, groundXZ(x, -d) - 0.006, -d, r() * 6, 0, r.jit(0.06), s).mat('cloth', tint(hex(0xb39a70), r.range(0.8, 1.05)), 0.95, 0.2).lathe([[0, 0], [0.17, 0.005], [0.21, 0.08], [0.2, 0.28], [0.17, 0.42], [0.08, 0.5], [0.05, 0.53], [0.09, 0.6], [0.05, 0.61], [0, 0.56]], 16, 0.05, r() * 9).pop();
