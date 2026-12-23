@@ -1,9 +1,10 @@
 // One street: the picture under every condition must match the clear one bit for bit, and no quality level may drop an object
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: 960, height: 540 } });
+// node tools/consistency.mjs [webgl] [phone]
+const p = await (await b.newContext(process.argv.includes('phone') ? { viewport: { width: 428, height: 926 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true } : { viewport: { width: 960, height: 540 } })).newPage();
 p.on('pageerror', (e) => console.log(e.message));
-await p.goto(`${process.env.BASE ?? 'http://localhost:5199'}/?t=0&level=2&${process.argv[2] ?? ''}`);
+await p.goto(`${process.env.BASE ?? 'http://localhost:5199'}/?t=0&level=2&${process.argv.includes('webgl') ? 'webgl' : ''}`);
 await p.waitForFunction('window.__ready||window.__err', null, { timeout: 60000 });
 const res = await p.evaluate(async () => {
   const R = window.__r, { renderer, post, cast, scene } = R, names = Object.keys(post.w), out = [], stray = [];
