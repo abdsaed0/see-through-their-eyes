@@ -16,7 +16,7 @@ import { Sound, silentNote } from './sound';
 import { handheld, startAgain, watch, webgl } from './backend';
 import { loadBaked, loadLean } from './baked';
 import { Lane, begin, done, lean } from './lean';
-import { LIGHTEST, first, mark as open, remember } from './lean/again';
+import { LIGHTEST, first, keep, kept, mark as open, remember } from './lean/again';
 import { forgetPrograms } from './people/actor';
 import { through } from './people/player';
 import { LAYER_LIVE, Shadows } from './render/core';
@@ -55,7 +55,7 @@ async function boot(from?: Place) {
   const lane = lean.on ? new Lane(begun) : undefined, small = lane && loadLean(lane), pool = lane ?? new Pool(), baked = small ?? loadBaked(pool as Pool), fixed = record || q.has('level') || q.has('t'), TOTAL = (lane ? 81 : 27) + PEOPLE + 4;
   through(lane);
   // Everything this start made goes away with it: the graphics first, then whatever listens or runs
-  leave = () => { if (signal.aborted) return; off.abort(); paused = true; pool.close(); clear(); forgetPrograms(); const gl = (renderer.backend as any).gl as WebGL2RenderingContext | undefined; void renderer.dispose().catch(() => {}).then(() => { gl?.getExtension('WEBGL_lose_context')?.loseContext(); canvas.width = canvas.height = 1; }); };
+  leave = () => { if (signal.aborted) return; off.abort(); paused = true; pool.close(); clear(); forgetPrograms(); const gl = (renderer.backend as any).gl as WebGL2RenderingContext | undefined; void renderer.dispose().catch(() => {}).then(() => { gl?.getExtension('WEBGL_lose_context')?.loseContext(); (renderer.backend as any).device?.destroy(); canvas.width = canvas.height = 1; }); };
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
   pool.onStep = tick;
@@ -247,7 +247,7 @@ async function boot(from?: Place) {
   }
   if (signal.aborted || !loaded()) return;
   const gpu = () => ((renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2');
-  ui.ready(); ui.back(); up = performance.now(); if (lane) ui.ahead();
+  ui.ready(); ui.back(); up = performance.now(); if (lane) { ui.ahead(); keep(null); }
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
     paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film); size();
@@ -280,8 +280,8 @@ function start(from?: Place) { const mine = ++turn; return boot(from).catch((e) 
 function lost() {
   const at = here(), now = performance.now(), ever = up > 0 || fell > 0, soon = fell > 0 && (up < fell || now - up < 60000); fell = now; audio.stop(0.05); leave(); const mine = ++turn;
   // Not behind a call or another app: there the phone allows little
-  const again = () => { ui.wait(); if (document.hidden) return document.addEventListener('visibilitychange', () => { if (mine === turn) again(); }, { once: true }); if (lean.light < LIGHTEST) remember(++lean.light); void start(at); };
-  if (!ever && (window as any).__err) ui.fail(); else if (soon || (window as any).__err) { delete (window as any).__err; ui.fail(again); } else again();
+  const again = () => { ui.wait(); if (document.hidden) return document.addEventListener('visibilitychange', () => { if (mine === turn) again(); }, { once: true }); if (lean.light < LIGHTEST) remember(++lean.light); keep(at); void start(at); };
+  if (!ever && (window as any).__err) ui.fail(); else if (soon || (window as any).__err) { delete (window as any).__err; keep(null); ui.fail(again); } else again();
 }
 if (lean.on) {
   // A page that is left takes the mark down and frees the graphics
@@ -290,4 +290,4 @@ if (lean.on) {
   addEventListener('pagehide', () => { open(false); if (!document.querySelector('.sorry')) gone = here(); audio.stop(0); leave(); turn++; });
   addEventListener('pageshow', (e) => { if (!e.persisted) return; show(); if (gone) { const at = gone; gone = null; ui.wait(); void start(at); } });
 }
-void start();
+void start(lean.on ? kept() : undefined);
