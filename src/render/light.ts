@@ -4,12 +4,17 @@ import {
 } from './tsl';
 import * as THREE from 'three/webgpu';
 import { T, U } from './env';
+import { lean } from '../lean';
 import { VOL } from '../world/layout';
 
 type N = any;
 export const sat = (x: N) => clamp(x, 0, 1);
 export const lum = (c: N) => dot(c, vec3(0.2126, 0.7152, 0.0722));
 
+// On phones a picture is held as its brightness and its colour, and a surface or a slope as two numbers
+export const mixed = (y: N, c: N) => { const b = c.sub(0.50196).toVar(); return max(vec3(b.y.mul(1.402).add(y), y.sub(b.x.mul(0.344136)).sub(b.y.mul(0.714136)), b.x.mul(1.772).add(y)), 0); };
+export const toLinear = (c: N) => mix(pow(c.mul(0.9478672986).add(0.0521327014), vec3(2.4)), c.mul(0.0773993808), step(c, vec3(0.04045)));
+export const upright = (xy: N) => { const q = xy.mul(2).sub(1).toVar(); return vec3(q, sqrt(max(float(1).sub(dot(q, q)), 0.0001))); };
 export const skyUV = (d: N) => vec2(atan(d.x, d.z).mul(0.1591549).add(0.5), acos(clamp(d.y, -1, 1)).mul(0.3183099));
 export const skyLod = (d: N, lod: N) => texture(T.sky, skyUV(d)).level(lod).rgb;
 
@@ -116,8 +121,8 @@ export function surfaceNode(o: SurfOpt = {}) {
     let Ng: N = normalize(normalWorldGeometry);
     if (o.cloth) Ng = Ng.mul(faceDirection);
     const st: N = uv().mul(scales.element(layer)).toVar();
-    const a: N = (texture(T.surf, st) as N).depth(layer).bias(U.mip).toVar();
-    const b: N = (texture(T.surf, st.mul(4.3).add(0.37)) as N).depth(layer).bias(U.mip).toVar();
+    const sheet = (t: THREE.Texture, q: N) => (texture(t, q) as N).depth(layer).bias(U.mip), read = (q: N) => (T.surf2 ? vec4(sheet(T.surf, q).xy, sheet(T.surf2, q).xy) : sheet(T.surf, q));
+    const a: N = read(st).toVar(), b: N = read(st.mul(4.3).add(0.37)).toVar();
     const up = smoothstep(0.55, 0.8, abs(Ng.y));
     // Things that move keep their own marks
     const G: N = o.local ? positionLocal.add(vec3(1.7, 0.4, 2.3)) : P, mUV = mix(vec2(G.z.add(G.x.mul(0.8)), G.y.negate()), G.xz, up);
@@ -176,12 +181,13 @@ export function surfaceNode(o: SurfOpt = {}) {
 
 // Scanned fruit: real skin colour and relief, lit softly and without a plastic shine
 export function fruitNode(tc: THREE.Texture, tn: THREE.Texture, size: number) {
+  const small = lean.on ? lean.fruit : null; if (small) for (const t of [tc, tn]) (t.image as ImageBitmap).close();
   return Fn(() => {
     const P = positionWorld, V = normalize(cameraPosition.sub(P)), q: N = attribute('fq', 'vec4'), k: N = attribute('fi', 'vec4'), st = uv();
     const turn = (v: N) => normalize(modelWorldMatrix.mul(vec4(v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2)), 0)).xyz);
     // Stay inside each scan's own square, however far away
     const lod = clamp(log2(max(length(dFdx(st)), length(dFdy(st))).mul(size)).sub(0.4), 0, 3.4);
-    const c: N = texture(tc, st).level(lod).rgb, Nn: N = turn((texture(tn, st).level(lod) as N).xyz.mul(2).sub(1)).toVar(), Ng: N = turn(attribute('normal', 'vec3')).toVar();
+    const at = (t: THREE.Texture, l: N) => texture(t, st).level(l) as N, c: N = small ? toLinear(mixed(at(small.color.y, lod).x, at(small.color.c, max(lod.sub(1), 0)).xy)) : at(tc, lod).rgb, Nn: N = turn((small ? vec3(at(small.xy, lod).xy, at(small.z, lod).x) : at(tn, lod).xyz).mul(2).sub(1)).toVar(), Ng: N = turn(attribute('normal', 'vec3')).toVar();
     const alb = c.mul(k.y).mul(vec3(k.z.add(1), 1, float(1).sub(k.z))), ao = k.x.mul(mix(0.4, 1, smoothstep(-0.8, 0.35, Nn.y))), bloom = float(1).sub(lum(c)).mul(0.08);
     return vec4(haze(shade({ P, N: Nn, Ng, V, albedo: alb, rough: sat(k.w.add(bloom)), f0: float(0.035), ao, soft: float(0.1), spec: ao.mul(0.8), shadowOffset: 0.012 }), P), dist());
   })();

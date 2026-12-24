@@ -22,7 +22,7 @@ export const U: Record<string, any> = {
 export { atmosphere };
 
 export interface Tex {
-  surf: THREE.DataArrayTexture; macro: THREE.DataTexture; field: THREE.DataTexture; sky: THREE.DataTexture;
+  surf: THREE.DataArrayTexture; surf2?: THREE.DataArrayTexture; macro: THREE.DataTexture; field: THREE.DataTexture; sky: THREE.DataTexture;
   volA: THREE.Data3DTexture; volB: THREE.Data3DTexture; shadow: THREE.DepthTexture; hero: THREE.DepthTexture;
 }
 export const T = {} as Tex;
