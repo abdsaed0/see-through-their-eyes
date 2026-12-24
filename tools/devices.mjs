@@ -1,6 +1,8 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|specks|pace ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|specks|pace|lost|again|closed|reload ...]
 import { chromium } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { counter } from './memory.mjs';
 const parts = process.argv.slice(2), all = !parts.length, on = (k) => all || parts.includes(k), BASE = process.env.BASE ?? 'http://localhost:5199', S = 'screenshots/devices';
 fs.mkdirSync(S, { recursive: true });
 const GPU = ['--enable-gpu', '--enable-unsafe-webgpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'], PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
@@ -161,5 +163,47 @@ for (const [k, c] of Object.entries(PACE)) if (on('pace') || on(k)) for (const [
   if (c.change) for (const [i, n] of ['myopia', 'glaucoma', 'cataract', 'macula'].entries()) { await until(4 + i * 2); await p.evaluate((n) => { document.querySelector(`[data-c=${n}]`).click(); window.__hitch = 8; }, n); }
   const LONG = c.film ? from + 20 : c.busy ? 46 : 34; await until(LONG); const log = await p.evaluate('__log'), last = log.filter((x) => x[0] > LONG - 6), end = last.at(-1)[1], fps = last.length / (last.at(-1)[0] - last[0][0]), least = Math.min(...log.filter((x) => x[0] > from + 1).map((x) => x[2])), steps = log.filter((x, i) => i && x[1] !== log[i - 1][1]).length, at = (s) => log.findLast((x) => x[0] < s)[1], deep = Math.max(...log.filter((x) => x[0] > 4 && (!c.change || x[0] < 12)).map((x) => x[1])), text = `level ${end}, ${fps.toFixed(0)} fps, ${steps} changes, lowest level after 4 s ${deep}, narrowest picture ${least} of ${size}`;
   ok(`${k}, ${who}`, c.level.includes(end) && (!c.fps || Math.abs(fps - c.fps) < c.fps * 0.12) && steps < 24 && (c.film ? least >= size * 0.79 && least < size : least >= size - 1) && (!c.dips || deep > 4) && (!c.change || deep <= at(4)), text); await b.close();
+}
+// Phones only: the 3D is lost, the browser closed the page, the page is reloaded again and again
+const SMALL = { viewport: { width: 428, height: 781 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true };
+const small = async (b) => { const p = await (await b.newContext(SMALL)).newPage(); p.on('pageerror', (e) => ok('no page error', false, e.message)); await p.addInitScript(counter);
+  // The page's own context, to lose it; and a page that is closed without a goodbye
+  await p.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...r) { const x = g.call(this, k, ...r); if (k === 'webgl2' && this.isConnected) window.__gl = x; return x; }; for (const k of ['pagehide', 'visibilitychange']) addEventListener(k, (e) => { if (window.__dying) e.stopImmediatePropagation(); }, true); }); return p; };
+const take = (p) => p.evaluate(() => { window.__old = window.__info; __gl.getExtension('WEBGL_lose_context').loseContext(); }), back = (p) => p.waitForFunction('window.__info !== window.__old && !document.querySelector(".load")', null, { timeout: 90000 });
+const state = (p) => p.evaluate(() => ({ mode: __info.mode, clock: __info.clock, cond: __info.cond, split: __info.split, light: __info.light, canvases: document.querySelectorAll('canvas').length, still: !!document.querySelector('.still'), button: document.querySelector('.sorry button')?.textContent ?? '', mb: Math.round(__mem.now() / 1e6) }));
+if (on('lost')) {
+  const b = await open([...GPU, '--autoplay-policy=no-user-gesture-required']);
+  await Promise.all([async () => {
+    const p = await small(b); await p.goto(`${BASE}/?webgl&level=1`); await done(p); const first = await state(p); await p.click('.play'); await p.waitForFunction('__info.clock > 9', null, { timeout: 60000 });
+    const at = (await state(p)).clock; await take(p); await p.waitForTimeout(1500); const w = await p.evaluate(() => ({ still: !!document.querySelector('.still'), bar: !!document.querySelector('.load b'), mb: __mem.now() / 1e6 })); await p.screenshot({ path: `${S}/lost_film.png` });
+    ok('lost in the film: the still and a bar stand in', w.still && w.bar); ok('lost in the film: everything is freed first', w.mb < 60, `${w.mb.toFixed(0)} MB left`); await back(p); await p.waitForTimeout(500); const r = await state(p);
+    ok('lost in the film: goes on where it was', r.mode === 'film' && r.clock - at > -0.5 && r.clock - at < 3, `from ${at.toFixed(1)} s, now ${r.clock.toFixed(1)} s`); ok('lost in the film: lighter', r.light === first.light + 1 && r.mb < first.mb * 0.7, `${first.mb} MB, now ${r.mb} MB`);
+    const c0 = r.clock; await p.waitForTimeout(2500); const e = await state(p), sound = await p.evaluate('__info.clock'); ok('lost in the film: it plays on, on one canvas', e.clock - c0 > 1.5 && e.canvases === 1 && !e.still, `${(sound - c0).toFixed(1)} s later`); await p.screenshot({ path: `${S}/lost_film_back.png` }); await p.context().close();
+  }, async () => {
+    const p = await small(b); await p.goto(`${BASE}/?webgl&level=1`); await done(p); await p.click('.open .link'); await p.click('[data-c=glaucoma]'); await p.waitForTimeout(1200); await p.click('[data-c=cataract]'); await p.waitForTimeout(1200); const a = await state(p);
+    await take(p); await back(p); await p.waitForTimeout(1500); const r = await state(p); ok('lost in Explore: the same place comes back', r.mode === 'explore' && r.cond === a.cond && r.split === a.split && r.light === 1, JSON.stringify(r)); await p.screenshot({ path: `${S}/lost_explore_back.png` });
+    await p.click('[data-c=macula]'); await p.waitForTimeout(800); ok('lost in Explore: the buttons work', (await state(p)).cond === 'macula'); await p.context().close();
+  }].map((f) => f())); await b.close();
+}
+if (on('again')) {
+  const b = await open(), p = await small(b); await p.goto(`${BASE}/?webgl&level=1`); await done(p); await p.click('.open .link'); await p.click('[data-c=retina]'); await p.waitForTimeout(800); await take(p); await back(p); await p.waitForTimeout(500);
+  await take(p); await p.waitForSelector('.sorry button', { timeout: 5000 }).catch(() => {}); let s = await state(p); ok('lost twice: the still with a button', s.still && s.button === 'Try again', s.button); await p.waitForTimeout(700); await p.screenshot({ path: `${S}/lost_twice.png` });
+  // The first try finds no 3D at all, the second does
+  await p.evaluate(() => { const P = HTMLCanvasElement.prototype, g = P.getContext; P.getContext = function (k, ...r) { return /^webgl/.test(k) ? null : g.call(this, k, ...r); }; window.__mend = () => { P.getContext = g; }; });
+  await p.click('.sorry button'); await p.waitForTimeout(300); await p.waitForSelector('.sorry button', { timeout: 60000 }).catch(() => {}); s = await state(p); ok('Try again without any 3D: the button stays', s.still && s.button === 'Try again');
+  await p.evaluate('__mend()'); await p.click('.sorry button'); await back(p); await p.waitForTimeout(2200); s = await state(p); ok('Try again: the same place comes back', s.mode === 'explore' && s.cond === 'retina' && !s.still && !s.button && s.canvases === 1, JSON.stringify(s)); await p.screenshot({ path: `${S}/lost_twice_back.png` }); await b.close();
+}
+if (on('closed')) {
+  const b = await open(), p = await small(b), go = async () => { await p.goto(`${BASE}/?webgl&level=1`); await done(p); return (await state(p)).light; }; ok('first visit: the full version', (await go()) === 0); await p.reload(); await done(p); ok('reloaded: still the full version', (await state(p)).light === 0);
+  const die = () => p.evaluate(() => { window.__dying = true; });
+  await die(); const one = await go(); ok('the browser closed the page: a lighter version', one === 1, String(one)); await p.reload(); await done(p); ok('reloaded after that: stays lighter', (await state(p)).light === 1); await die(); const two = await go(); ok('closed again: the lightest', two === 2, String(two));
+  const q = await small(b); await q.goto(`${BASE}/?webgl&level=1`); await done(q); ok('a new tab: the full version', (await state(q)).light === 0); await b.close();
+}
+// Ten reloads, half of them in the middle of loading, with the memory of the browser's own graphics process
+if (on('reload')) {
+  const b = await open(), p = await small(b), cdp = await b.newBrowserCDPSession(), real = async () => { const id = (await cdp.send('SystemInfo.getProcessInfo')).processInfo.find((x) => x.type === 'GPU').id; return Number(execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${id}).PrivateMemorySize64`]).toString()) / 1e6; };
+  await p.goto(`${BASE}/?webgl&level=1`); await done(p); await p.waitForTimeout(1500); const rows = [await real()];
+  for (let i = 1; i <= 10; i++) { await p.reload(); if (i % 2) await p.waitForTimeout(1000 + i * 250); else { await done(p); await p.waitForTimeout(1500); rows.push(await real()); } }
+  const e = await state(p); ok('ten reloads: the film is ready, in the full version', e.light === 0 && !(await p.evaluate('window.__err')), `${e.mb} MB counted`); ok('ten reloads: the graphics process does not grow', rows.at(-1) - rows[1] < 80, rows.map((x) => x.toFixed(0)).join(', ') + ' MB'); await b.close();
 }
 console.log(bad ? `${bad} failed` : 'all passed');
