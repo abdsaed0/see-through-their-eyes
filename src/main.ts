@@ -6,12 +6,12 @@ import '@fontsource/karla/latin-400.css';
 import '@fontsource/karla/latin-600.css';
 import './app.css';
 import * as THREE from 'three/webgpu';
-import { Player } from './audio/player';
 import { Cast, PEOPLE, castTasks } from './film/cast';
 import { CUT, EXPLORE, FILM, GRAN, HOME, SEGS, camera, type Shot, ease, gazeAt, gazeLag, rest, shot } from './film/timeline';
 import { EYE } from './gen/eyes';
 import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
+import { Sound, silentNote } from './sound';
 import { startAgain, watch, webgl } from './backend';
 import { loadBaked } from './baked';
 import { Shadows } from './render/core';
@@ -36,7 +36,7 @@ let dead = () => {};
 
 async function boot() {
   if (record) document.body.classList.add('record');
-  const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Player();
+  const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Sound();
   document.body.prepend(canvas);
   const ui = new UI(go, pick, (x) => setSplit(x));
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
@@ -160,7 +160,7 @@ async function boot() {
     if (a === 'closecredits') { ui.credits.close(); return; }
     if (a === 'mute') { audio.mute(!audio.muted); const b = ui.tools.querySelector<HTMLElement>('[data-go=mute]')!; b.textContent = audio.muted ? 'Sound on' : 'Mute'; b.setAttribute('aria-pressed', String(audio.muted)); return; }
     const exit = ui.tools.querySelector<HTMLElement>('[data-go=skip]')!; post.split.value = -1; joinDone = -1; const mine = ++turn;
-    if (a === 'play' || a === 'again') { audio.wake(); void mixP.then(() => { if (mine !== turn) return; mode = 'film'; clock = 0; audio.start(); ui.show(ui.film); exit.hidden = false; ui.tools.classList.add('on'); loopAt = 0; }); return; } else if (a === 'explore') { mode = 'explore'; audio.stop(); ui.show(ui.exp); pick(cond); setSplit(split); } else { mode = 'open'; loopAt = loopK = 0; audio.stop(); ui.show(ui.open); }
+    if (a === 'play' || a === 'again') { audio.wake(); void mixP.then(() => { if (mine !== turn) return; mode = 'film'; clock = 0; audio.start(); if (silentNote() && !audio.muted) ui.note(); ui.show(ui.film); exit.hidden = false; ui.tools.classList.add('on'); loopAt = 0; }); return; } else if (a === 'explore') { mode = 'explore'; audio.stop(); ui.show(ui.exp); pick(cond); setSplit(split); } else { mode = 'open'; loopAt = loopK = 0; audio.stop(); ui.show(ui.open); }
     exit.hidden = true; ui.tools.classList.remove('on');
   }
   addEventListener('keydown', (e) => {
