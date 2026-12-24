@@ -58,10 +58,12 @@ In the film, `M` turns the sound off and on, and `Esc` goes back to the start. I
 
 Chrome and Edge on computers use WebGPU. Every browser on iPhone and iPad, and Safari on Mac, uses WebGL 2. If WebGPU fails while the street loads, the page reloads once with WebGL 2. If 3D cannot run at all, it shows a still from the film.
 
+The first screen and Explore are always drawn at the screen's full sharpness. When a device is too slow for that, the page shows fewer frames per second instead of a softer picture. In the film it may also draw a little smaller.
+
 What has been tested so far:
 
-- **Chrome and Edge on one Windows laptop**, with WebGPU and with WebGL 2. Chrome also at iPhone size.
-- **One iPhone.** An earlier version drew the whole street there with `?webgl`, but clear sight was soft, and with WebGPU most of the street was missing. The sharper picture made since then has been checked only at iPhone size in Chrome on the laptop, not yet on the phone.
+- **Chrome and Edge on one Windows laptop**, with WebGPU and with WebGL 2, plugged in and on battery. Chrome also at iPhone size.
+- **One iPhone.** The version before this one drew the whole street there with WebGL 2, but Explore was still soft, and the film was silent when the phone was in Silent mode. The changes made for both have been checked only at iPhone size in Chrome on the laptop, not yet on the phone.
 - **The choice of WebGL 2** on iPhone, iPad and Mac, only by giving Chrome the names those browsers use.
 
 Not tested: a real iPad, Safari on a Mac, Firefox and Android phones.
