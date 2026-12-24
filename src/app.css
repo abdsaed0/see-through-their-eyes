@@ -24,6 +24,7 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 .load p { margin: 0 0 0.7rem; color: var(--dim); font-size: 0.95rem; }
 .load i { display: block; height: 2px; background: rgb(246 239 226 / 0.2); }
 .load b { display: block; height: 100%; width: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform 0.35s ease-out; }
+.sorry p { margin: 0; } .sorry .play { margin-top: 1.4rem; }
 .sorry { margin: 0; max-width: min(27rem, calc(100vw - max(12vw, 48px))); font-size: 1.05rem; line-height: 1.5; }
 
 .cap { position: absolute; left: max(6vw, 24px); bottom: max(7.5vh, 34px); right: 24px; }
