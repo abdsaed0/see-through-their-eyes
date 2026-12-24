@@ -29,6 +29,9 @@ export function counter() {
   for (const k of ['deleteTexture', 'deleteBuffer', 'deleteRenderbuffer']) wrap(k, (gl, [o]) => of(gl).things.delete(o));
   // Pictures that were decoded and not closed yet
   const make = window.createImageBitmap; window.createImageBitmap = async (...a) => { const b = await make(...a); const r = { ref: new WeakRef(b), n: b.width * b.height * 4 }; pics.add(r); const own = b.close; b.close = () => { pics.delete(r); own.call(b); }; return b; };
+  // Unpacked sound, which the browser leaves out of its own count
+  const sounds = new Set(), P2 = BaseAudioContext.prototype, unpack = P2.decodeAudioData; P2.decodeAudioData = async function (...a) { const r = await unpack.apply(this, a); sounds.add({ ref: new WeakRef(r), n: r.length * r.numberOfChannels * 4 }); return r; };
+  M.sound = () => { let n = 0; for (const s of sounds) if (s.ref.deref()) n += s.n; return n; };
   // The helpers say what they have open, and take it with them when they are closed
   let theirs = 0; const end = Worker.prototype.terminate; Worker.prototype.terminate = function () { end.call(this); theirs = 0; }; new BroadcastChannel('pics').onmessage = (e) => { theirs += e.data; };
   M.now = () => sum(); M.list = list; M.pics = () => { let n = theirs; for (const p of pics) if (p.ref.deref()) n += p.n; else pics.delete(p); return n; };
@@ -43,8 +46,8 @@ async function open(b, q = '') {
   await p.route('**/*', async (r) => { const x = await r.fetch().catch(() => null); if (!x) return r.abort(); await r.fulfill({ response: x, ...(/worker[^/]*\.(js|ts)/.test(r.request().url()) && { body: inside + (await x.text()) }), headers: { ...x.headers(), 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' } }); });
   p.go = () => p.goto(`${BASE}/?${Q}&level=${LEVEL}&${q}`); return p;
 }
-// Alive right now, after a clean-up
-const page = (p) => p.evaluate(async () => { const m = await performance.measureUserAgentSpecificMemory(); return m.bytes + __mem.pics(); }), cards = (p) => p.evaluate('__mem.now()');
+// Alive right now, after a clean-up. The screen itself is counted with the graphics
+const page = (p) => p.evaluate(async () => { const m = await performance.measureUserAgentSpecificMemory(); return m.breakdown.reduce((n, x) => n + (x.types.includes('Canvas') ? 0 : x.bytes), 0) + __mem.pics() + __mem.sound(); }), cards = (p) => p.evaluate('__mem.now()');
 async function tell(p, name) { const g = await cards(p), j = await page(p); console.log(name.padEnd(34), 'graphics', mb(g), '  page', mb(j)); return [g, j]; }
 const ready = (p) => p.waitForFunction('window.__ready||window.__err', null, { timeout: 600000 }), top = async (p, js = '__mem.list()') => { if (process.env.LIST) for (const [k, [n, s]] of (await p.evaluate(js)).slice(0, 26)) console.log('     ', mb(s), `${n} x`.padStart(6), k); };
 
