@@ -1,4 +1,4 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|pace ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|pace ...]
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const parts = process.argv.slice(2), all = !parts.length, on = (k) => all || parts.includes(k), BASE = process.env.BASE ?? 'http://localhost:5199', S = 'screenshots/devices';
@@ -111,6 +111,19 @@ if (on('sound')) {
   p = await start(phone, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1800);
   const fits = await p.evaluate(() => { const n = document.querySelector('.note')?.getBoundingClientRect(), t = document.querySelector('.tools').getBoundingClientRect(); return !!n && n.left > 0 && n.right < innerWidth && n.top >= t.bottom; }); ok('an older iPhone shows the Silent mode note', (await note(p)) > 0.9 && fits, await p.evaluate(() => document.querySelector('.note')?.textContent ?? 'none')); await p.screenshot({ path: `${S}/silent_note.png` }); await p.waitForTimeout(6000); ok('the note goes away', (await note(p)) === 0); await p.context().close();
   p = await start(win, false, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1500); ok('no note on a computer', (await note(p)) === 0); ok('heard on a computer', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2)); await b.close();
+}
+// The street is copied in rectangles behind the moving things. Drawn in software, where neighbouring pixels leak into each other, those rectangles may leave no line: the picture must match one with a single rectangle over the whole screen
+if (on('lines')) {
+  const b = await open(['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']), p = await (await b.newContext({ viewport: { width: 960, height: 415 } })).newPage(); p.setDefaultTimeout(400000);
+  await p.goto(`${BASE}/?webgl&level=6&t=0`); await p.waitForFunction('window.__ready||window.__err', null, { timeout: 400000 });
+  const r = await p.evaluate(() => {
+    const { post, drawScene, finish, none } = __r, c = document.querySelector('canvas'), x = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d', { willReadFrequently: true });
+    post.forget(); for (const t of [4.93, 4.97, 5]) { drawScene(t, t); finish(t, t, none, 0, 0); }
+    const shot = () => { post.fresh = false; finish(5, 5, none, 0, 0); x.drawImage(c, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; }, a = shot(), n = post.back.geometry.instanceCount, own = post.box;
+    post.box = function (...v) { own.apply(this, v); this.boxes[0].set(-0.01, -0.01, 1.01, 1.01); this.back.geometry.instanceCount = 1; }; const z = shot(); delete post.box;
+    let bad = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - z[i]) > 40) bad++; return { n, bad };
+  });
+  ok('no lines around moving things, drawn in software', r.n > 1 && r.bad === 0, `${r.n} rectangles, ${r.bad} wrong values`); await b.close();
 }
 // Devices of different speed. The time a frame takes is pretended (milliseconds for levels 0 to 7), the page's own choice of level and pace is real
 const IPHONE = [44, 40, 35, 31, 27, 22, 20, 18], SLOW = [120, 105, 90, 80, 70, 48, 45, 42];
