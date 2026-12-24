@@ -1,4 +1,4 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|specks|pace|lost|again|closed|reload ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|specks|pace|lost|down|again|closed|reload ...]
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -184,6 +184,12 @@ if (on('lost')) {
     await take(p); await back(p); await p.waitForTimeout(1500); const r = await state(p); ok('lost in Explore: the same place comes back', r.mode === 'explore' && r.cond === a.cond && r.split === a.split && r.light === 1, JSON.stringify(r)); await p.screenshot({ path: `${S}/lost_explore_back.png` });
     await p.click('[data-c=macula]'); await p.waitForTimeout(800); ok('lost in Explore: the buttons work', (await state(p)).cond === 'macula'); await p.context().close();
   }].map((f) => f())); await b.close();
+}
+// The browser's whole graphics process goes down in the middle of the film
+if (on('down')) for (const way of ['webgl', 'webgpu']) {
+  const b = await open([...GPU, '--autoplay-policy=no-user-gesture-required']), p = await small(b); await p.goto(`${BASE}/?${way}&level=6`); await done(p); await p.click('.play'); await p.waitForFunction('__info.clock > 4', null, { timeout: 60000 }); const at = (await state(p)).clock;
+  await p.evaluate(() => { window.__old = window.__info; }); await (await b.newBrowserCDPSession()).send('Browser.crashGpuProcess').catch(() => {}); await back(p).catch(() => {}); await p.waitForTimeout(1500); const r = await state(p);
+  ok(`graphics crash, ${way}: the film goes on`, r.mode === 'film' && r.light === 1 && r.clock - at > 0 && r.clock - at < 4 && r.canvases === 1, `from ${at.toFixed(1)} s, now ${r.clock.toFixed(1)} s`); await p.screenshot({ path: `${S}/down_${way}.png` }); await b.close();
 }
 if (on('again')) {
   const b = await open(), p = await small(b); await p.goto(`${BASE}/?webgl&level=1`); await done(p); await p.click('.open .link'); await p.click('[data-c=retina]'); await p.waitForTimeout(800); await take(p); await back(p); await p.waitForTimeout(500);
