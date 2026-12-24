@@ -9,6 +9,8 @@ export function appleBrowser(ua = navigator.userAgent, touch = navigator.maxTouc
   // An iPad can call itself a Mac, but no Mac has a touch screen. Chrome and Edge on a Mac name Chrome; Safari does not
   return /Macintosh/.test(ua) && (touch > 1 || (/AppleWebKit\//.test(ua) && !/Chrom(e|ium)\//.test(ua)));
 }
+// Phones and tablets, by name or because a finger is their main pointer
+export const handheld = (ua = navigator.userAgent, touch = navigator.maxTouchPoints) => /iPhone|iPad|iPod|Android/.test(ua) || (/Macintosh/.test(ua) && touch > 1) || matchMedia('(pointer: coarse)').matches;
 // The address decides first: ?webgl, then ?webgpu
 export const webgl = asked('webgl') || (!asked('webgpu') && appleBrowser());
 
