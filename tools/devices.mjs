@@ -1,4 +1,4 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|pace ...]
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const parts = process.argv.slice(2), all = !parts.length, on = (k) => all || parts.includes(k), BASE = process.env.BASE ?? 'http://localhost:5199', S = 'screenshots/devices';
@@ -72,6 +72,45 @@ if (on('still')) {
     ok(`no 3D, ${k}: a still`, r.still); ok(`no 3D, ${k}: a message`, r.words.length > 20, r.words); ok(`no 3D, ${k}: no buttons`, !r.buttons.length, r.buttons.join()); ok(`no 3D, ${k}: everything fits`, !r.over); ok(`no 3D, ${k}: loads once`, loads === 1, String(loads)); await p.screenshot({ path: `${S}/still_${k}.png` }); await p.context().close();
   }
   await b.close();
+}
+// The sound: Silent mode on iPhones, a call, a locked screen, Mute, and silence before the tap. The level is measured just before the speaker, the place from the browser's own start calls
+if (on('sound')) {
+  const b = await open([...GPU, '--autoplay-policy=user-gesture-required']);
+  const start = async (ua, session, phone = true) => {
+    const p = await named(b, ['', ua, 5], phone); p.on('pageerror', (e) => ok('no page error', false, e.message));
+    await p.addInitScript((session) => {
+      window.__log = []; let type = 'auto'; if (session) Object.defineProperty(navigator, 'audioSession', { value: { get type() { return type; }, set type(v) { type = v; __log.push('session ' + v); } } });
+      const N = AudioNode.prototype, link = N.connect, S = AudioBufferSourceNode.prototype, go = S.start, A = AudioContext;
+      window.AudioContext = class extends A { constructor(...a) { super(...a); __log.push('sound opened'); window.__ctx = this; this.block = false; } resume() { return this.block ? Promise.reject(new DOMException('in a call', 'InvalidStateError')) : super.resume(); } };
+      N.connect = function (to, ...r) { if (window.__ctx && to === __ctx.destination) { window.__ear = __ctx.createAnalyser(); __ear.fftSize = 8192; link.call(this, __ear); } return link.call(this, to, ...r); };
+      S.start = function (when = 0, at = 0) { if (window.__ctx && this.context === __ctx) { window.__src = { when, at }; __log.push('plays'); } return go.call(this, when, at); };
+      window.__loud = () => { if (!window.__ear) return 0; const v = new Float32Array(8192); __ear.getFloatTimeDomainData(v); return Math.hypot(...v.filter((_, i) => i % 8 === 0)); };
+      // How far the sound is ahead of the picture, in seconds
+      window.__off = () => __src.at + (__ctx.currentTime - __src.when) - __info.clock;
+    }, session);
+    await p.goto(`${BASE}/?level=7`); await done(p); await p.waitForTimeout(1500); return p;
+  };
+  const loud = async (p) => { let m = 0; for (let i = 0; i < 6; i++) { m = Math.max(m, await p.evaluate('__loud()')); await p.waitForTimeout(120); } return m; }, clock = (p) => p.evaluate('__info.clock'), off = (p) => p.evaluate('__off()'), near = (v) => Math.abs(v) < 0.2;
+  const phone = `${ios}Version/26.0 Mobile/15E148 Safari/604.1`, note = (p) => p.evaluate(() => { const e = document.querySelector('.note'); return e ? +getComputedStyle(e).opacity : 0; });
+  let p = await start(phone, true);
+  ok('nothing plays or opens before the tap', (await p.evaluate('__log.length')) === 0); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(2500);
+  const log = await p.evaluate('__log'); ok('Silent mode: the page says it plays a film before any sound opens', log[0] === 'session playback' && log.indexOf('sound opened') > 0, log.join(', ')); ok('the sound starts once, from its beginning', log.filter((x) => x === 'plays').length === 1); ok('no note where the phone can be told', (await note(p)) === 0);
+  ok('the film is heard', (await loud(p)) > 0.01); ok('sound and picture together', near(await off(p)), (await off(p)).toFixed(2));
+  // A call while the picture stays on the screen: the sound may not start again until it ends
+  let was = await clock(p); await p.evaluate(() => { __ctx.block = true; return __ctx.suspend(); }); await p.waitForTimeout(3000); const during = await clock(p); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800);
+  ok('after a call the sound comes back by itself', (await p.evaluate('__ctx.state')) === 'running' && (await loud(p)) > 0.01); ok('after a call: together again', near(await off(p)), (await off(p)).toFixed(2)); ok('after a call: the picture never went back', during > was + 1.5 && (await clock(p)) > during, `${was.toFixed(1)} > ${during.toFixed(1)} > ${(await clock(p)).toFixed(1)}`);
+  // The clock of the sound stands still although the phone says it plays
+  await p.evaluate(() => { const stuck = __ctx.currentTime, own = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime').get, rest = __ctx.suspend; Object.defineProperty(__ctx, 'currentTime', { configurable: true, get: () => stuck }); __ctx.suspend = function () { delete __ctx.currentTime; delete __ctx.suspend; void own; return rest.call(this); }; }); was = await clock(p); await p.waitForTimeout(2500);
+  ok('a sound that got stuck is started again', !(await p.evaluate(() => Object.hasOwn(__ctx, 'currentTime'))) && (await loud(p)) > 0.01 && near(await off(p)) && (await clock(p)) > was + 1.5, (await off(p)).toFixed(2));
+  // Locked screen or another app: the page is hidden, and the sound is allowed again a little late
+  const hide = (v) => p.evaluate((v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await hide(true); await p.waitForTimeout(400); was = await clock(p); const quiet = await p.evaluate('__ctx.state'); await p.waitForTimeout(1500); const still = await clock(p); await p.evaluate(() => { __ctx.block = true; }); await hide(false); await p.waitForTimeout(900); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800);
+  ok('locked: sound and picture both wait', quiet === 'suspended' && still - was < 0.1, quiet); ok('unlocked: heard again and together', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2));
+  await p.click('[data-go=mute]'); await p.waitForTimeout(900); ok('Mute is silent', (await loud(p)) < 0.001); await p.evaluate(() => { __ctx.block = true; return __ctx.suspend(); }); await p.waitForTimeout(1200); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800); ok('still muted after a call', (await loud(p)) < 0.001); await p.click('[data-go=mute]'); await p.waitForTimeout(900); ok('Sound on is heard, together', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2));
+  await p.click('[data-go=skip]'); await p.waitForTimeout(1800); await p.mouse.click(5, 300); await p.waitForTimeout(500); ok('silent after Exit', (await loud(p)) < 0.001); await p.context().close();
+  p = await start(phone, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1800);
+  const fits = await p.evaluate(() => { const n = document.querySelector('.note')?.getBoundingClientRect(), t = document.querySelector('.tools').getBoundingClientRect(); return !!n && n.left > 0 && n.right < innerWidth && n.top >= t.bottom; }); ok('an older iPhone shows the Silent mode note', (await note(p)) > 0.9 && fits, await p.evaluate(() => document.querySelector('.note')?.textContent ?? 'none')); await p.screenshot({ path: `${S}/silent_note.png` }); await p.waitForTimeout(6000); ok('the note goes away', (await note(p)) === 0); await p.context().close();
+  p = await start(win, false, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1500); ok('no note on a computer', (await note(p)) === 0); ok('heard on a computer', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2)); await b.close();
 }
 // Phones of different speed: frame times are pretended, the page's own choice of level is real. "keeps" is what ?info=1 should end on
 const PACE = { fast: ['16.7', [0, 1]], middling: ['l <= 2 ? 26 : 16.7', [3]], weak: ['l <= 5 ? 34 : 16.7', [6]], saving_power: ['33.4', [0, 1], 33.4], saving_power_later: ['33.4', [4, 5]] };

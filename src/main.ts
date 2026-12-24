@@ -238,10 +238,12 @@ async function boot() {
     if (due) { due = false; size(); }
     if (label && (shown++, now - tick0 > 500)) { label.textContent = `level ${level} · street ${post.rt.width}×${post.rt.height} · picture ${W}×${H} · ${Math.round((shown * 1000) / (now - tick0))} fps · ${gpu()}`; tick0 = now; shown = 0; }
     if (mode === 'film' || mode === 'end') {
-      const a = audio.time();
+      const a = audio.time(), wait = a === null && !record && audio.coming;
       // Follow the sound gently so frames stay evenly spaced
       const off = a === null ? 0 : a - clock;
-      clock += Math.abs(off) > 0.4 && a! > 0 ? off : dt * (1 + clamp(off * 0.8, -0.12, 0.12));
+      // Sound that comes back after a call joins the picture where it is now
+      if (off < -0.4 && !record) { audio.join(clock + dt); clock += dt; }
+      else if (!wait) clock += Math.abs(off) > 0.4 && a! > 0 ? off : dt * (1 + clamp(off * 0.8, -0.12, 0.12));
       const s = filmFrame(Math.max(0, clock), cutMode);
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
