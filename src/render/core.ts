@@ -5,9 +5,10 @@ import { SUN } from '../gen/sky';
 export const LAYER_STATIC = 1, LAYER_HERO = 2, LAYER_LIVE = 3;
 const sun = new THREE.Vector3(...SUN);
 
-function shadowTarget(size: number) {
-  const rt = new THREE.RenderTarget(size, size, { format: THREE.RedFormat, type: THREE.UnsignedByteType, generateMipmaps: false });
-  const d = new THREE.DepthTexture(size, size, THREE.FloatType);
+// A phone keeps only the depth itself, in two bytes: steps of 2 mm along the sun
+function shadowTarget(size: number, small: boolean, tall = size) {
+  const rt = new THREE.RenderTarget(size, tall, small ? { count: 0, generateMipmaps: false } : { format: THREE.RedFormat, type: THREE.UnsignedByteType, generateMipmaps: false });
+  const d = new THREE.DepthTexture(size, tall, small ? THREE.UnsignedShortType : THREE.FloatType);
   d.compareFunction = THREE.LessEqualCompare;
   d.minFilter = d.magFilter = THREE.LinearFilter;
   rt.depthTexture = d;
@@ -23,16 +24,16 @@ export class Shadows {
   private cam = new THREE.OrthographicCamera(); private hcam = new THREE.OrthographicCamera();
   private mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
 
-  constructor(size: number, heroSize: number) {
-    this.still = shadowTarget(size); this.hero = shadowTarget(heroSize);
+  constructor(size: number, heroSize: number, private small = false) {
+    this.still = shadowTarget(size, small, small ? size * 1.125 : size); this.hero = shadowTarget(heroSize, small);
     T.shadow = this.still.depthTexture!; T.hero = this.hero.depthTexture!;
     U.shadowTexel.value = 1 / size; U.heroTexel.value = 1 / heroSize;
     this.cam.layers.set(LAYER_STATIC); this.hcam.layers.set(LAYER_HERO);
   }
-  private aim(cam: THREE.OrthographicCamera, c: THREE.Vector3, w: number, h: number, depth: number, out: { value: THREE.Matrix4 }) {
+  private aim(cam: THREE.OrthographicCamera, c: THREE.Vector3, w: number, h: number, depth: number, out: { value: THREE.Matrix4 }, right = 0, up = 0) {
     cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2; cam.near = 0; cam.far = depth;
     cam.position.copy(c).addScaledVector(lean, depth / 2);
-    cam.lookAt(c); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
+    cam.lookAt(c); cam.translateX(right); cam.translateY(up); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
     // Own matrix to 0..1 so both backends agree
     const p = new THREE.Matrix4().set(1 / w, 0, 0, 0.5, 0, -1 / h, 0, 0.5, 0, 0, -1 / depth, 0, 0, 0, 0, 1);
     out.value.multiplyMatrices(p, cam.matrixWorldInverse);
@@ -50,7 +51,8 @@ export class Shadows {
     r.setRenderTarget(null); s.overrideMaterial = o; return Promise.all(all);
   }
   bake(r: THREE.WebGPURenderer, s: THREE.Scene) {
-    this.aim(this.cam, new THREE.Vector3(0, 0.5, -29), 50, 42, 130, U.shadowM);
+    // A cut-out of the full window on the same grid, or thin cables lose their shadows
+    const c = new THREE.Vector3(0, 0.5, -29); const X = 50 / 4096, Y = 42 / 4096; if (this.small) this.aim(this.cam, c, 3072 * X, 3456 * Y, 130, U.shadowM, (635 - 512) * X, 0); else this.aim(this.cam, c, 50, 42, 130, U.shadowM);
     this.draw(r, s, this.cam, this.still);
   }
   focus(r: THREE.WebGPURenderer, s: THREE.Scene, c: THREE.Vector3 | null, size: number) {

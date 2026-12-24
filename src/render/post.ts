@@ -57,7 +57,7 @@ export class Post {
   out: THREE.RenderTarget | null = null; nudge: [number, number] | null = null; spin = uniform(0);
   // The street stands still, so it can gather. Whatever moves is drawn over it in every frame, at the finished size and with smooth edges
   full = sceneTarget(4, 4, 0); back: THREE.Mesh; movers: THREE.Object3D[] = []; private boxes = Array.from({ length: BOXES }, () => new THREE.Vector4()); private boxN: any = uniformArray(this.boxes, 'vec4'); near = target(); private front: THREE.Object3D[] = []; private still: THREE.Object3D[] = []; private around = new THREE.RenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); private qAround; private qNear;
-  aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
+  aux = target(); auxB = target(); boke = target(); past = target(); private held = target(); private fullN: any; private pastN: any; private none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
   private gap = target(); private gapB = target(); private qGap; private qGapB;
@@ -66,16 +66,17 @@ export class Post {
   // How the live picture is gathered: width of the filter, share of a new frame, how far the old picture may differ. x while moving, y while still
   grip = { width: uniform(new THREE.Vector2(1.4, 3)), share: uniform(new THREE.Vector2(0.3, 0.2)), least: uniform(new THREE.Vector2(0.05, 0.012)), slack: uniform(new THREE.Vector2(1.4, 2.6)) }; private rest = uniform(0); private kept: THREE.RenderTarget | null = null;
 
-  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture, private live = false) {
+  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture, private live = false, private thrift = false) {
+    this.none.needsUpdate = true; this.fullN = texture(this.full.texture); this.pastN = texture(thrift ? this.none : this.past.texture);
     for (const t of this.around.textures) t.minFilter = t.magFilter = THREE.NearestFilter;
     // A finished picture needs no more than the screen itself holds
     if (live) for (const t of [this.past, this.held]) t.texture.type = THREE.UnsignedByteType;
     const src = (t: THREE.RenderTarget) => (uv: any) => texture(t.texture, uv).level(0);
     // Everything soft is made from a small copy of the picture
-    const small = live ? this.near : rt, S = src(small), whole = src(live ? this.full : rt),
+    const small = live ? this.near : rt, S = src(small), whole = live ? (uv: any) => this.fullN.sample(uv).level(0) : src(rt),
       // The street is copied under the moving things only inside boxes around them. Everywhere else that picture is empty
       // That exact pixel, never a blended read: on some chips a little of the next pixel leaks in, and black lines appear along the boxes
-      cell = (uv: any, d: number) => abs((texture((live ? this.full : rt).texture) as any).load(ivec2(clamp(floor(uv.div(this.outPx)).add(d), vec2(0), vec2(1).div(this.outPx).sub(1)).add(0.5))).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
+      dot1 = (uv: any, x: number, y = x) => (live ? this.fullN : texture(rt.texture) as any).load(ivec2(clamp(floor(uv.div(this.outPx)).add(vec2(x, y)), vec2(0), vec2(1).div(this.outPx).sub(1)).add(0.5))), cell = (uv: any, d: number) => abs(dot1(uv, d).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
       ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
 
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
@@ -233,7 +234,7 @@ export class Post {
     lay.depthNode = viewZToPerspectiveDepth(this.histN.sample(screenUV).level(0).a.div(length(ray(screenUV))).negate(), cameraNear, cameraFar);
     lay.side = THREE.DoubleSide; const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; this.back = new THREE.Mesh(g, lay); this.back.frustumCulled = false; this.back.renderOrder = -1000; this.back.layers.set(LAYER_LIVE);
     this.qNear = quad(Fn(() => { const out: any = vec4(0).toVar(), copy = (F: any, far: any) => { const t = this.outPx.mul(0.62), c = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => F(screenUV.add(t.mul(vec2(x, y)))).rgb).reduce((p, q) => p.add(q)).mul(0.25); out.assign(vec4(c, far)); }; If(boxed(screenUV, 2), () => copy(whole, cell(screenUV, 0))).Else(() => copy((u: any) => this.histN.sample(u).level(0), abs(this.histN.sample(floor(screenUV.div(this.outPx)).add(0.5).mul(this.outPx)).level(0).a))); return out; })());
-    const X = src(this.auxB), up0 = src(this.up[0]), up1 = src(this.up[1]), up2 = src(this.up[2]), up3 = src(this.up[3]), bk = src(this.boke), dn1 = src(this.down[1]), dn2 = src(this.down[2]), dn4 = src(this.down[4]), PST = src(this.past);
+    const X = src(this.auxB), up0 = src(this.up[0]), up1 = src(this.up[1]), up2 = src(this.up[2]), up3 = src(this.up[3]), bk = src(this.boke), dn1 = src(this.down[1]), dn2 = src(this.down[2]), dn4 = src(this.down[4]), PST = (uv: any) => this.pastN.sample(uv).level(0);
     const W = this.w;
     this.qFinal = quad(Fn(() => {
       const uv0 = screenUV, side = step(this.split, uv0.x).toVar(), uv: any = uv0.toVar();
@@ -251,9 +252,17 @@ export class Post {
       const s0: any = live ? vec4(0).toVar() : whole(uv).toVar(), c: any = s0.rgb.toVar(), x = X(uv).toVar();
       // Only the moving things carry a distance below zero: their edges are smoothed here
       if (live) If(select(mac.greaterThan(0.001), boxed(uv, 1), cell(uv, 0).greaterThan(0)), () => {
-        s0.assign(whole(uv)); c.assign(s0.rgb);
-        const read = (o: any) => whole(uv.add(this.outPx.mul(o))), ends = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => read(vec2(x, y)).toVar() as any);
-        If(min(min(ends[0].a, ends[1].a), min(min(ends[2].a, ends[3].a), s0.a)).lessThan(0), () => { const e: any = along((o) => squash(read(o).rgb), squash(c), ends.map((v) => squash(v.rgb))).toVar(); c.assign(e.div(max(float(1).sub(max(max(e.x, e.y), e.z)), 0.008))); });
+        // Colours may be blended between pixels. The distance may not: its sign says which side of the edge a pixel is on
+        s0.assign(vec4(whole(uv).rgb, dot1(uv, 0).a)); c.assign(s0.rgb);
+        const read = (o: any) => whole(uv.add(this.outPx.mul(o))).rgb, ends = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => dot1(uv, x, y).toVar() as any);
+        If(min(min(ends[0].a, ends[1].a), min(min(ends[2].a, ends[3].a), s0.a)).lessThan(0), () => {
+          const near8 = ends.map((v) => squash(v.rgb)), e: any = along((o) => squash(read(o)), squash(c), near8).toVar();
+          // Sun caught on an edge thinner than a pixel leaves single bright dots. A dot may not outshine the third brightest of its neighbours by much
+          const lum = (q: any) => dot(q, vec3(0.3, 0.6, 0.1)), a = float(0).toVar(), b = float(0).toVar(), third = float(0).toVar();
+          for (const q of [...near8, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => squash(dot1(uv, x, y).rgb))]) { const v: any = lum(q).toVar(), lo = min(a, v).toVar(), lo2 = min(b, lo).toVar(); a.assign(max(a, v)); b.assign(max(b, lo)); third.assign(max(third, lo2)); }
+          e.mulAssign(min(float(1), third.mul(1.12).add(0.02).div(max(lum(e), 0.001))));
+          c.assign(e.div(max(float(1).sub(max(max(e.x, e.y), e.z)), 0.008)));
+        });
         s0.a.assign(abs(s0.a));
       }).Else(() => { s0.assign(bite(uv)); c.assign(s0.rgb); });
       const co = coc(s0.a).mul(max(side, step(0.0001, this.aperture))).toVar();
@@ -331,13 +340,13 @@ export class Post {
   // Scene size, then the size the finished picture is gathered at
   resize(sw: number, sh: number, w = sw, h = sh, smooth = false, soft = Math.min(1, (sw * 1.35) / w)) {
     // The picture is carried over to the new size, so nobody sees the change
-    if (this.live && this.temporal && (this.hist[0].width !== w || this.hist[0].height !== h) && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); this.hist = [target(), target()]; }
+    if (this.thrift) { if (smooth && (this.hist[0].width !== w || this.hist[0].height !== h)) this.pair(w, h); } else if (this.live && this.temporal && (this.hist[0].width !== w || this.hist[0].height !== h) && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); this.hist = [target(), target()]; }
     this.mip = smooth ? Math.log2(sw / w) - 0.35 : 0; U.mip.value = this.mip; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0; this.calm = 0;
-    const n = smooth ? 1 : 4;
+    const n = smooth ? (this.thrift ? 0 : 1) : 4;
     if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); }
     this.rt.setSize(sw, sh); this.inPx.value.set(1 / sw, 1 / sh); this.outPx.value.set(1 / w, 1 / h);
-    this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4))); if (smooth) { this.full.setSize(w, h); this.around.setSize(sw, sh); }
-    this.past.setSize(w, h); this.held.setSize(w, h);
+    if (smooth) this.around.setSize(sw, sh);
+    if (!this.thrift) { this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4))); if (smooth) this.full.setSize(w, h); this.past.setSize(w, h); this.held.setSize(w, h); }
     // Soft passes need no more pixels than the scene itself had
     const f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * soft) / k)), Math.max(2, Math.round((h * soft) / k)));
     if (smooth) f(this.near, 1);
@@ -347,9 +356,19 @@ export class Post {
     this.px.value.set(1 / this.aux.width, 1 / this.aux.height);
     this.onSize.forEach((g) => g());
   }
-  // Keeps the finished picture that finish() draws, for a dissolve
-  hold(r: THREE.WebGPURenderer, finish: () => void) { const was = this.out; this.out = this.held; finish(); this.out = was; r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null); }
-  compileHold(r: THREE.WebGPURenderer) { return this.ask(r, (go) => { go(this.qFinal, this.held); go(this.qPast, this.past); }); }
+  // On phones the moving things are drawn into the older gathered picture, with one depth for both
+  private pair(w: number, h: number) {
+    if (this.temporal && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); } else this.hist.forEach((t) => t.dispose());
+    const depth = new THREE.DepthTexture(w, h); this.hist = [sceneTarget(w, h, 0), sceneTarget(w, h, 0)]; for (const i of [this.flip, 1 - this.flip]) this.hist[i].depthTexture = depth;
+    this.full = this.hist[1 - this.flip]; this.fullN.value = this.full.texture;
+  }
+  // Keeps the finished picture for a dissolve. On phones it takes room only until then
+  hold(r: THREE.WebGPURenderer, finish: () => void) {
+    if (this.thrift) { this.past.setSize(this.outW, this.outH); this.pastN.value = this.none; this.out = this.past; finish(); this.out = null; return; }
+    const was = this.out; this.out = this.held; finish(); this.out = was; r.setRenderTarget(this.past); this.qPast.render(r); r.setRenderTarget(null);
+  }
+  private letGo() { if (this.dissolve.value > 0.001) this.pastN.value = this.past.texture; else if (this.past.width > 4) { this.pastN.value = this.none; this.past.setSize(4, 4); } }
+  compileHold(r: THREE.WebGPURenderer) { return this.ask(r, (go) => { if (this.thrift) return go(this.qFinal, this.past); go(this.qFinal, this.held); go(this.qPast, this.past); }); }
   private ask(r: THREE.WebGPURenderer, f: (go: (q: THREE.QuadMesh, t: THREE.RenderTarget | null) => void) => void) {
     const all: Promise<unknown>[] = [];
     f((q, t) => { r.setRenderTarget(t); q.render({ render: (o: THREE.Object3D, c: THREE.Camera) => { all.push(r.compileAsync(o, c)); } } as unknown as THREE.WebGPURenderer); });
@@ -414,7 +433,7 @@ export class Post {
     if (n === 3) { rt.scissor.set(0, 0, rt.width, rt.height); rt.scissorTest = false; r.autoClear = true; hidden.forEach((o) => { o.visible = true; }); }
   }
   private over(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    this.box(cam);
+    this.box(cam); if (this.thrift) { this.full = this.hist[1 - this.flip]; this.fullN.value = this.full.texture; }
     const all = cam.layers.mask; cam.layers.set(LAYER_LIVE); U.mip.value = 0; this.histN.value = this.hist[this.flip].texture;
     U.who.value = -1; r.setRenderTarget(this.full); this.only(r, scene, cam, this.front); cam.layers.mask = all; U.who.value = 1; r.setRenderTarget(this.near); this.qNear.render(r); r.setRenderTarget(null); U.mip.value = this.mip;
   }
@@ -451,6 +470,7 @@ export class Post {
     for (let i = 3; i >= 0; i--) go(this.qUp[i], this.up[i]);
     if (this.w.myopia.value > 0.001 || this.aperture.value > 0) go(this.qBoke, this.boke);
     if (this.w.glaucoma.value > 0.001) { go(this.qGap, this.gap); go(this.qGapB, this.gapB); }
+    if (this.thrift && !this.out) this.letGo();
     r.setRenderTarget(this.out);
     this.qFinal.render(r); r.setRenderTarget(null);
   }

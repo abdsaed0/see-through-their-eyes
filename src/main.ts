@@ -13,10 +13,15 @@ import { clamp, smooth } from './gen/noise';
 import { Pool } from './gen/pool';
 import { LEVELS, Pace } from './pace';
 import { Sound, silentNote } from './sound';
-import { startAgain, watch, webgl } from './backend';
-import { loadBaked } from './baked';
+import { handheld, startAgain, watch, webgl } from './backend';
+import { loadBaked, loadLean } from './baked';
+import { Lane, begin, done, lean } from './lean';
+import { LIGHTEST, first, keep, kept, mark as open, remember } from './lean/again';
+import { forgetPrograms } from './people/actor';
+import { through } from './people/player';
 import { LAYER_LIVE, Shadows } from './render/core';
-import { pickLods } from './render/lod';
+import { alongGround } from './render/light';
+import { clear, pickLods } from './render/lod';
 import { T, U, makeMacroMap, makeSkyMap, makeTextures, makeVolume, plain } from './render/env';
 import { COND, Post, sceneTarget, type Cond } from './render/post';
 import { VEIL } from './render/veil';
@@ -30,18 +35,27 @@ const q = new URLSearchParams(location.search), record = q.get('record') === '1'
 // Shifted small frames gather into a picture of the screen's own size. Only the film export and the plain recording draw everything at once
 const LIVE = !studio && !(record && !q.has('level')), HAND = matchMedia('(pointer: coarse)').matches;
 type Mode = 'open' | 'film' | 'explore' | 'end';
-let dead = () => {};
+// Where someone was when the 3D was lost
+interface Place { mode: Mode; clock: number; cond: Cond; split: number }
+let dead = () => {}, here: () => Place = () => ({ mode: 'open', clock: 0, cond: 'colour', split: 0.5 }), leave = () => {}, hands = { go: (_: string) => {}, pick: (_: Cond) => {}, split: (_: number) => {} };
+const audio = new Sound(), ui = new UI((a) => hands.go(a), (c) => hands.pick(c), (x) => hands.split(x));
+// Phones and tablets hold the film in less memory
+lean.on = LIVE && !record && handheld(); if (lean.on) lean.light = first(q.get('light'));
 
-async function boot() {
+async function boot(from?: Place) {
   if (record) document.body.classList.add('record');
-  const t0 = performance.now(), canvas = document.createElement('canvas'), audio = new Sound();
-  document.body.prepend(canvas);
-  const ui = new UI(go, pick, (x) => setSplit(x));
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl });
+  const t0 = performance.now(), canvas = document.createElement('canvas'), off = new AbortController(), { signal } = off, held3D = document.querySelector('.still');
+  if (held3D) held3D.after(canvas); else document.body.prepend(canvas);
+  hands = { go, pick, split: setSplit };
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: webgl, ...(lean.on && { depth: false }) });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   let paused = false;
-  const loaded = watch(renderer, () => dead());
-  const pool = new Pool(), baked = loadBaked(pool), fixed = record || q.has('level') || q.has('t'), TOTAL = 27 + PEOPLE + 4;
+  const loaded = watch(renderer, () => { if (!signal.aborted) dead(); });
+  const begun = renderer.init().then(() => { if (lean.on) begin(renderer); });
+  const lane = lean.on ? new Lane(begun) : undefined, small = lane && loadLean(lane), pool = lane ?? new Pool(), baked = small ?? loadBaked(pool as Pool), fixed = record || q.has('level') || q.has('t'), TOTAL = (lane ? 81 : 27) + PEOPLE + 4;
+  through(lane);
+  // Everything this start made goes away with it: the graphics first, then whatever listens or runs
+  leave = () => { if (signal.aborted) return; off.abort(); paused = true; pool.close(); clear(); forgetPrograms(); const gl = (renderer.backend as any).gl as WebGL2RenderingContext | undefined; void renderer.dispose().catch(() => {}).then(() => { gl?.getExtension('WEBGL_lose_context')?.loseContext(); (renderer.backend as any).device?.destroy(); canvas.width = canvas.height = 1; }); };
   let extra = 0;
   const tick = () => ui.progress(Math.min(1, (pool.done + extra) / TOTAL));
   pool.onStep = tick;
@@ -50,15 +64,16 @@ async function boot() {
   let mixMs = 0, mixP: Promise<unknown> = Promise.resolve();
   // Start small so slow machines are ready soon; fast ones climb
   const rt = sceneTarget(4, 4, 4), cam = new THREE.PerspectiveCamera(32.3, 1, 0.06, 2000); let post!: Post, shadows!: Shadows;
-  let level = fixed ? clamp(Number(q.get('level') ?? 0), 0, LEVELS.length - 1) : 4, held = fixed, mode: Mode = 'open', cond: Cond = 'colour', split = 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
+  let level = fixed ? clamp(Number(q.get('level') ?? 0), 0, LEVELS.length - 1) : 4, held = fixed, mode: Mode = 'open', cond: Cond = from?.cond ?? 'colour', split = from?.split ?? 0.5, clock = 0, amb = 0, joinDone = -1, W = 0, H = 0;
   // Nothing can be drawn, or no longer
   dead = () => { paused = true; mode = 'open'; pool.close(); audio.stop(); ui.fail(); };
+  if (lean.on) { here = () => (mode === 'open' && from ? from : { mode, clock, cond, split }); dead = lost; }
   function size() {
     const tall = innerHeight > innerWidth, a = innerWidth / innerHeight;
     cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
     renderer.setPixelRatio(1);
     if (LIVE) {
-      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt((HAND ? 3.9e6 : 8.3e6) / (innerWidth * innerHeight))), still = mode === 'open' || mode === 'explore', [film, street, calmStreet, turns] = LEVELS[level], k = own * (still ? 1 : film), f = own * (still ? calmStreet : street);
+      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt((lean.on ? [3.2e6, 2.2e6, 1.3e6][lean.light] : HAND ? 3.9e6 : 8.3e6) / (innerWidth * innerHeight))), still = mode === 'open' || mode === 'explore', [film, street, calmStreet, turns] = LEVELS[level], k = own * (still ? 1 : film), f = own * (still ? calmStreet : street);
       W = Math.round(innerWidth * k); H = Math.round(innerHeight * k); renderer.setSize(W, H, false); post.turns = still ? turns : 1;
       // The conditions are blurred at one size whatever the level, so quality never changes how strong they are
       post.resize(Math.round(innerWidth * f), Math.round(innerHeight * f), W, H, true, Math.min(1, Math.sqrt(257e3 / (W * H)))); return;
@@ -69,20 +84,23 @@ async function boot() {
   }
 
   // The eye passes need little, so their shaders are asked for while the street is still unpacking
-  const eyes = Promise.all([baked.macro, baked.floaters, baked.field, renderer.init()]).then(([macro, floaters, field]) => {
-    makeMacroMap(macro); shadows = new Shadows(studio ? 8192 : 4096, studio ? 3072 : 1024); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field, LIVE); size(); mark('eyes'); return [post.compile(renderer)];
+  const { macro, floaters, field } = small ?? (baked as ReturnType<typeof loadBaked>), eyes = Promise.all([macro, floaters, field, begun]).then(([macro, floaters, field]) => {
+    makeMacroMap(macro); shadows = new Shadows(lane ? [3072, 2048, 1536][lean.light] : studio ? 8192 : 4096, studio ? 3072 : 1024, !!lane); T.field = plain(field, 512); post = new Post(rt, plain(floaters, EYE), T.field, LIVE, !!lane); size(); mark('eyes'); return [post.compile(renderer)];
   });
   // The largest files go first
-  const streetP = baked.street(), scene = new THREE.Scene(), lit = Promise.all([baked.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
+  const full = small ? undefined : (baked as ReturnType<typeof loadBaked>), streetP = full?.street(), scene = new THREE.Scene(), lit = Promise.all([small?.light ?? full!.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
   // Things that move are kept out of the street's own picture
   const live = (o: THREE.Object3D) => o.traverse((c) => { c.layers.disable(0); c.layers.enable(LAYER_LIVE); });
   const ask = (o: THREE.Object3D, moving: boolean) => { cam.layers.set(moving ? LAYER_LIVE : 0); renderer.setRenderTarget(moving ? post.full : rt); const p = renderer.compileAsync(o, cam, scene); renderer.setRenderTarget(null); cam.layers.set(0); return p; };
   const early: Promise<unknown>[] = [], castP = castTasks(baked, lit, (p) => { extra++; tick(); p.root.traverse((o) => { o.frustumCulled = false; }); if (LIVE) live(p.root); early.push(ask(p.root, LIVE)); });
-  const [layers, street, signIm, people, [asked]] = await Promise.all([baked.layers(), streetP, baked.sign, castP, eyes, loadFruit(), lit]);
+  const [layers, street, signIm, people, [asked], stand, drawn] = await Promise.all([full?.layers(), streetP, full?.sign, castP, eyes, small?.street(), small?.sign(), small?.surfaces(), small ? small.fruit().then(loadFruit) : loadFruit(), lit]);
+  if (signal.aborted) return;
   pool.close(); mark('unpacked');
-  const sign = new THREE.Texture(signIm); sign.flipY = false; sign.generateMipmaps = true; sign.minFilter = THREE.LinearMipmapLinearFilter; sign.anisotropy = 4; sign.needsUpdate = true;
-  makeTextures(layers, 4);
-  buildScene(street, sign, scene); const cast = new Cast(scene, people, sign), gulls = new Gulls();
+  const sign = drawn ?? new THREE.Texture(signIm); if (!drawn) { sign.flipY = false; sign.generateMipmaps = true; sign.minFilter = THREE.LinearMipmapLinearFilter; sign.anisotropy = 4; sign.needsUpdate = true; }
+  if (layers) makeTextures(layers, 4);
+  buildScene(stand?.street ?? street!, sign, scene); stand?.swap(scene); const cast = new Cast(scene, people, sign), gulls = new Gulls();
+  // These shadows were bent for one place on the slope and sank into the stones everywhere else
+  if (LIVE) for (const m of cast.shade) (m.material as THREE.NodeMaterial).positionNode = alongGround();
   scene.add(gulls.group, dust());
   if (LIVE) { const { fruit, tag, bag, box, coil, door, ropes } = cast.things; const movers = [...people.map((p) => p.root), cast.ball, ...cast['touch'], ...cast['shade'], ...fruit.map(([, m]) => m), tag, bag, box, coil, door, ...ropes.map((r) => r.mesh), ...gulls.group.children]; movers.forEach(live); post.sort(scene, movers); }
   cam.rotation.order = 'YXZ';
@@ -104,7 +122,7 @@ async function boot() {
     place(t); cast.pose(t, am, act); gulls.pose(am);
     // Once is enough for all the passes of a frame
     if (LIVE) { scene.matrixWorldAutoUpdate = false; scene.updateMatrixWorld(); }
-    pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) * (level > 5 ? 0.6 : 1) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
+    const tall = innerHeight > innerWidth ? 0.6 : 1; pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) * (level > 5 ? 0.6 : 1) : post.outH) * tall, studio ? 1e6 : post.outH * tall);
     const [f, s] = cast.focus(t);
     shadows.focus(renderer, scene, f, s);
     post.street(renderer, scene, cam);
@@ -171,10 +189,10 @@ async function boot() {
       else if (e.key === 'ArrowUp') pick(COND[(i + 5) % 6]); else if (e.key === 'ArrowDown') pick(COND[(i + 1) % 6]); else if (e.key === 'Escape') go('home'); else return;
       e.preventDefault();
     } else if (e.key === 'm') go('mute'); else if (e.key === 'Escape' && mode !== 'open') go('home');
-  });
-  document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); });
+  }, { signal });
+  document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); }, { signal });
   // A new size waits for the next frame, so the picture never blinks
-  let due = false; addEventListener('resize', () => { due = true; pace.settle(); });
+  let due = false; addEventListener('resize', () => { due = true; pace.settle(); }, { signal });
   const pace = new Pace(() => { if (held) due ||= LIVE; else { level = pace.level; due = true; } });
 
   tick(); extra++; mark('built');
@@ -184,7 +202,7 @@ async function boot() {
   mark('compiled');
   // Warm every pass once so nothing compiles during the walk
   for (const t of [18, 24, 32, 38, 47, 56]) { drawScene(t, t); finish(t, t, { ...none, myopia: 1 }, 0, 0); }
-  await idle(); mark('warm'); extra++; tick();
+  await idle(); if (lane) done(); if (signal.aborted) return; mark('warm'); extra++; tick();
   // The sound is read last, away from the page; Play waits for it if someone is quicker. Without sound the film still runs on its own clock
   const m0 = performance.now(); mixP = audio.prepare(cutMode).then(() => { mixMs = performance.now() - m0; mark('sound'); }, () => {});
 
@@ -208,13 +226,14 @@ async function boot() {
   async function listen() { const v: number[] = []; let was = await new Promise(requestAnimationFrame); for (let i = 0; i < 9; i++) { const n = await new Promise(requestAnimationFrame); v.push((n - was) / 1000); was = n; } pace.screen = clamp(v.sort((a, b) => a - b)[4], 1 / 240, 1 / 24); }
   const label = q.get('info') === '1' ? ui.info() : null; let tick0 = 0, shown = 0;
   function loop(now: number) {
+    if (signal.aborted) return;
     requestAnimationFrame(loop);
     if (document.hidden || paused) { last = now; pace.pause(now / 1000); return; }
     if (LIVE && !held && !pace.beat(now / 1000)) return;
     const raw = (now - last) / 1000, dt = Math.min(raw, 0.1);
     last = now; amb += dt;
     if (due) { due = false; size(); }
-    if (label && (shown++, now - tick0 > 500)) { label.textContent = `level ${level} · street ${post.rt.width}×${post.rt.height} · picture ${W}×${H} · ${Math.round((shown * 1000) / (now - tick0))} fps · ${gpu()}`; tick0 = now; shown = 0; }
+    if (label && (shown++, now - tick0 > 500)) { label.textContent = `level ${level} · street ${post.rt.width}×${post.rt.height} · picture ${W}×${H} · ${Math.round((shown * 1000) / (now - tick0))} fps · ${gpu()}${lane ? ` · light ${lean.light} ${lean.code}` : ''}`; tick0 = now; shown = 0; }
     if (mode === 'film' || mode === 'end') {
       const a = audio.time(), wait = a === null && !record && audio.coming;
       // Follow the sound gently so frames stay evenly spaced
@@ -226,9 +245,9 @@ async function boot() {
       if (s.end > 0.25 && mode === 'film') { mode = 'end'; ui.show(ui.end); ui.tools.querySelector<HTMLElement>('[data-go=skip]')!.hidden = true; }
     } else exploreFrame(dt, mode === 'explore' ? EXPLORE[cond] : HOME, mode === 'explore' ? only() : none);
   }
-  if (!loaded()) return;
+  if (signal.aborted || !loaded()) return;
   const gpu = () => ((renderer.backend as any).isWebGPUBackend ? 'webgpu' : 'webgl2');
-  ui.ready();
+  ui.ready(); ui.back(); up = performance.now(); if (lane) { ui.ahead(); keep(null); }
   if (!cutMode) void post.compileHold(renderer);
   const at = (time: number, cut = cutMode) => {
     paused = true; mode = 'film'; joinDone = -1; ui.show(ui.film); size();
@@ -238,7 +257,7 @@ async function boot() {
   };
   Object.assign(window, {
     __film: { ground, at, camera, shot, SEGS, GRAN, length: cutMode ? CUT : FILM },
-    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: gpu(), get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
+    __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: gpu(), light: lane ? lean.light : -1, get cond() { return cond; }, get split() { return split; }, get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
     __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, pace, setLevel: (l: number) => { level = l; held = true; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, scene, cam); }, __ready: true,
   });
   if (studio) {
@@ -248,6 +267,27 @@ async function boot() {
     Object.assign(window, { __take: async (t: number, n: number) => { await take(t, n); const s = shot(t, cutMode), e = ease(clamp((t - E) / 1.8)); ui.caption(s); ui.end.style.opacity = String(e); if (e) ui.film.style.opacity = '0'; } });
   } else if (q.has('t')) at(Number(q.get('t')));
   else if (record) go('play');
+  // Back to the place where the 3D was lost
+  if (from?.mode === 'explore') go('explore');
+  else if (from && from.mode !== 'open') { go('play'); await mixP; clock = from.clock; if (mode === 'film') audio.from(clock); }
   requestAnimationFrame((n) => { last = n; loop(n); });
 }
-boot().catch((e) => { console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); dead(); });
+// When this start was ready, and when the last loss was
+let up = 0, fell = -1e9, turn = 0;
+// An error from a start that was given up says nothing
+function start(from?: Place) { const mine = ++turn; return boot(from).catch((e) => { if (mine !== turn) return; console.error(e); if (navigator.onLine && startAgain()) return; (window as any).__err = String(e.stack ?? e); dead(); }); }
+// The 3D was lost: start once more, lighter, at the same place. If that fails within a minute, a person decides
+function lost() {
+  const at = here(), now = performance.now(), ever = up > 0 || fell > 0, soon = fell > 0 && (up < fell || now - up < 60000); fell = now; audio.stop(0.05); leave(); const mine = ++turn;
+  // Not behind a call or another app: there the phone allows little
+  const again = () => { ui.wait(); if (document.hidden) return document.addEventListener('visibilitychange', () => { if (mine === turn) again(); }, { once: true }); if (lean.light < LIGHTEST) remember(++lean.light); keep(at); void start(at); };
+  if (!ever && (window as any).__err) ui.fail(); else if (soon || (window as any).__err) { delete (window as any).__err; keep(null); ui.fail(again); } else again();
+}
+if (lean.on) {
+  // A page that is left takes the mark down and frees the graphics
+  const show = () => open(!document.hidden); show(); document.addEventListener('visibilitychange', show);
+  let gone: Place | null = null;
+  addEventListener('pagehide', () => { open(false); if (!document.querySelector('.sorry')) gone = here(); audio.stop(0); leave(); turn++; });
+  addEventListener('pageshow', (e) => { if (!e.persisted) return; show(); if (gone) { const at = gone; gone = null; ui.wait(); void start(at); } });
+}
+void start(lean.on ? kept() : undefined);

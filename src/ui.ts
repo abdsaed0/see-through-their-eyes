@@ -44,19 +44,32 @@ export class UI {
     if (!box.childElementCount) box.innerHTML = page((await import('../CREDITS.md?raw')).default);
     this.credits.showModal(); this.credits.scrollTop = 0;
   }
-  progress(k: number) { (this.open.querySelector('.load b') as HTMLElement).style.transform = `scaleX(${k})`; this.open.querySelector('.load')!.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
+  progress(k: number) { const l = this.open.querySelector('.load'); if (!l) return; l.querySelector('b')!.style.transform = `scaleX(${k})`; l.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
   // Small print for testing, only with ?info=1
   info() { const e = el('<div class="info" aria-hidden="true"></div>'); document.body.append(e); return e; }
   // For iPhones that cannot be asked to play in Silent mode
   note() { document.querySelector('.note')?.remove(); const e = el('<p class="note" role="status">Turn off Silent mode for sound</p>'); e.addEventListener('animationend', () => e.remove()); document.body.append(e); }
-  ready() { this.open.querySelector('.load')!.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }
+  ready() { this.open.querySelector('.load')?.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }
+  private still() { const at = import.meta.env.BASE_URL; return document.querySelector('.still') ?? el(`<picture class="still"><source media="(orientation: portrait)" srcset="${at}still_tall.webp"><img src="${at}still.webp" alt="A still from the film: the sunny market street, with its fruit stall"></picture>`); }
+  // Fetched ahead, so the still is there at once when it is needed
+  ahead() { void fetch(`${import.meta.env.BASE_URL}still${innerHeight > innerWidth ? '_tall' : ''}.webp`).then((r) => r.blob()).catch(() => {}); }
+  // The 3D is built once more: the still stands in, with the line that shows how far it is
+  wait() {
+    const s = this.still(), c = document.querySelector('canvas'); if (c) c.replaceWith(s); else if (!s.isConnected) document.body.prepend(s);
+    document.body.classList.remove('live'); this.open.querySelector('.sorry')?.remove(); this.open.querySelector('.load')?.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = true;
+    this.open.querySelector('.in')!.append(el('<div class="load" role="progressbar" aria-label="Loading"><p>One moment, the street is coming back</p><i><b></b></i></div>')); this.tools.classList.remove('on'); this.show(this.open);
+  }
+  // The picture fades in over the still
+  back() { const s = document.querySelector('.still'); if (s) setTimeout(() => s.remove(), 1600); }
   // No 3D here: a still from the film, a few words, and nothing to press that could not work
-  fail() {
-    if (document.querySelector('.still')) return;
-    const at = import.meta.env.BASE_URL, still = el(`<picture class="still"><source media="(orientation: portrait)" srcset="${at}still_tall.webp"><img src="${at}still.webp" alt="A still from the film: the sunny market street, with its fruit stall"></picture>`);
-    document.querySelector('canvas')?.replaceWith(still);
+  // Where it did work and the memory ran out, there is a button that tries once more
+  fail(again?: () => void) {
+    if (this.open.querySelector('.sorry')) return;
+    const s = this.still(), c = document.querySelector('canvas'); if (c) c.replaceWith(s); else if (!s.isConnected) document.body.prepend(s);
     this.open.querySelector<HTMLElement>('.acts')!.hidden = true; this.open.querySelector('.load')?.remove();
-    this.open.querySelector('.in')!.append(el('<p class="sorry" role="alert">The 3D film could not start here, so this is a still from it. Try reloading the page, or open it in an up-to-date Chrome, Edge or Safari.</p>'));
+    const say = el(`<div class="sorry" role="alert"><p>${again ? 'The 3D film stopped, probably because this phone or tablet is short of memory. Closing other apps helps.' : 'The 3D film could not start here, so this is a still from it. Try reloading the page, or open it in an up-to-date Chrome, Edge or Safari.'}</p></div>`);
+    if (again) { const b = el('<button class="play">Try again</button>'); b.addEventListener('click', (e) => { e.stopPropagation(); again(); }); say.append(b); }
+    this.open.querySelector('.in')!.append(say);
     this.tools.classList.remove('on'); this.show(this.open);
   }
   show(...on: HTMLElement[]) { if (!on.includes(this.film)) document.querySelector('.note')?.remove(); for (const l of [this.open, this.film, this.exp, this.end]) l.classList.toggle('on', on.includes(l)); }

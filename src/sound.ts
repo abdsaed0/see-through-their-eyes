@@ -1,4 +1,6 @@
 import { Player } from './audio/player';
+import filmUrl from './baked/film.ogg';
+import { lean } from './lean';
 
 // An iPhone in Silent mode mutes a page unless the page says that it plays a film
 const session = () => (navigator as { audioSession?: { type: string } }).audioSession;
@@ -15,6 +17,14 @@ export class Sound extends Player {
     for (const k of ['pageshow', 'focus']) addEventListener(k, back);
     for (const k of ['pointerup', 'touchend', 'keydown']) addEventListener(k, back, { capture: true, passive: true });
   }
+  // Unpacking needs no second minute of silence beside it
+  async prepare(cut: boolean) {
+    if (this['mix']) return;
+    if (lean.on && !cut) try { this['mix'] = await new OfflineAudioContext(2, 1, 32000).decodeAudioData(await (await fetch(filmUrl)).arrayBuffer()); return; } catch { /* The other way plays it live */ }
+    return super.prepare(cut);
+  }
+  // Starts in the middle, for a film that goes on where it was
+  from(at: number) { this.wake(); this.heard = false; this.began = this.moved = performance.now(); this.join(at); this.on = true; }
   // Called by the tap on Play film, before anything sounds
   wake() { const s = session(); if (s) try { s.type = 'playback'; } catch { /* The film plays on without it */ } super.wake(); }
   start() { super.start(); this.on = true; this.heard = false; this.began = this.moved = performance.now(); this.at = super.time() ?? -1; }
