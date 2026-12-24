@@ -1,6 +1,6 @@
 import {
-  Fn, If, log2, modelWorldMatrix, float, vec2, vec3, vec4, uv, attribute, positionWorld, positionLocal, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
-  cross, dot, normalize, reflect, max, min, pow, exp, clamp, sqrt, abs, int, uniformArray, faceDirection, varying, atan, acos, sin, floor, fract, sign, select, length, step,
+  Fn, If, log2, modelWorldMatrix, float, vec2, vec3, vec4, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, cameraPosition, texture, texture3D, mix, smoothstep, dFdx, dFdy,
+  cross, dot, normalize, reflect, max, min, pow, exp, clamp, sqrt, abs, int, uniformArray, faceDirection, varying, atan, acos, sin, cos, floor, fract, sign, select, length, step,
 } from './tsl';
 import * as THREE from 'three/webgpu';
 import { T, U } from './env';
@@ -17,6 +17,11 @@ export const skyLod = (d: N, lod: N) => texture(T.sky, skyUV(d)).level(lod).rgb;
 const groundN = (z: N) => {
   const t = clamp(z.negate(), -8, 58);
   return t.mul(-0.02).sub(smoothstep(4, 54, t).mul(1.55)).add(sin(t.mul(0.42)).mul(0.035));
+};
+// Bends a flat sheet along the street, wherever it lies
+export const alongGround = () => {
+  const h = (x: N, z: N) => { const p = modelWorldMatrix.mul(vec4(x, 0, z, 1)); return groundN(p.z).sub(cos(p.x.mul(1.1)).mul(0.03)); }, q = positionGeometry;
+  return vec3(q.x, h(q.x, q.z).sub(h(float(0), float(0))), q.z);
 };
 const volUV = (p: N) => vec3(
   p.x.sub(VOL.x0).div(VOL.sx), p.y.sub(groundN(p.z)).sub(VOL.y0).div(VOL.sy), p.z.sub(VOL.z0).div(VOL.sz),

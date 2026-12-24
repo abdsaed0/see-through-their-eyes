@@ -75,7 +75,7 @@ export class Post {
     const small = live ? this.near : rt, S = src(small), whole = src(live ? this.full : rt),
       // The street is copied under the moving things only inside boxes around them. Everywhere else that picture is empty
       // That exact pixel, never a blended read: on some chips a little of the next pixel leaks in, and black lines appear along the boxes
-      cell = (uv: any, d: number) => abs((texture((live ? this.full : rt).texture) as any).load(ivec2(clamp(floor(uv.div(this.outPx)).add(d), vec2(0), vec2(1).div(this.outPx).sub(1)).add(0.5))).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
+      dot1 = (uv: any, x: number, y = x) => (texture((live ? this.full : rt).texture) as any).load(ivec2(clamp(floor(uv.div(this.outPx)).add(vec2(x, y)), vec2(0), vec2(1).div(this.outPx).sub(1)).add(0.5))), cell = (uv: any, d: number) => abs(dot1(uv, d).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
       ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
 
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
@@ -251,9 +251,17 @@ export class Post {
       const s0: any = live ? vec4(0).toVar() : whole(uv).toVar(), c: any = s0.rgb.toVar(), x = X(uv).toVar();
       // Only the moving things carry a distance below zero: their edges are smoothed here
       if (live) If(select(mac.greaterThan(0.001), boxed(uv, 1), cell(uv, 0).greaterThan(0)), () => {
-        s0.assign(whole(uv)); c.assign(s0.rgb);
-        const read = (o: any) => whole(uv.add(this.outPx.mul(o))), ends = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => read(vec2(x, y)).toVar() as any);
-        If(min(min(ends[0].a, ends[1].a), min(min(ends[2].a, ends[3].a), s0.a)).lessThan(0), () => { const e: any = along((o) => squash(read(o).rgb), squash(c), ends.map((v) => squash(v.rgb))).toVar(); c.assign(e.div(max(float(1).sub(max(max(e.x, e.y), e.z)), 0.008))); });
+        // Colours may be blended between pixels. The distance may not: its sign says which side of the edge a pixel is on
+        s0.assign(vec4(whole(uv).rgb, dot1(uv, 0).a)); c.assign(s0.rgb);
+        const read = (o: any) => whole(uv.add(this.outPx.mul(o))).rgb, ends = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => dot1(uv, x, y).toVar() as any);
+        If(min(min(ends[0].a, ends[1].a), min(min(ends[2].a, ends[3].a), s0.a)).lessThan(0), () => {
+          const near8 = ends.map((v) => squash(v.rgb)), e: any = along((o) => squash(read(o)), squash(c), near8).toVar();
+          // Sun caught on an edge thinner than a pixel leaves single bright dots. A dot may not outshine the third brightest of its neighbours by much
+          const lum = (q: any) => dot(q, vec3(0.3, 0.6, 0.1)), a = float(0).toVar(), b = float(0).toVar(), third = float(0).toVar();
+          for (const q of [...near8, ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => squash(dot1(uv, x, y).rgb))]) { const v: any = lum(q).toVar(), lo = min(a, v).toVar(), lo2 = min(b, lo).toVar(); a.assign(max(a, v)); b.assign(max(b, lo)); third.assign(max(third, lo2)); }
+          e.mulAssign(min(float(1), third.mul(1.12).add(0.02).div(max(lum(e), 0.001))));
+          c.assign(e.div(max(float(1).sub(max(max(e.x, e.y), e.z)), 0.008)));
+        });
         s0.a.assign(abs(s0.a));
       }).Else(() => { s0.assign(bite(uv)); c.assign(s0.rgb); });
       const co = coc(s0.a).mul(max(side, step(0.0001, this.aperture))).toVar();

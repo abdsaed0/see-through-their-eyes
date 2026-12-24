@@ -16,6 +16,7 @@ import { Sound, silentNote } from './sound';
 import { startAgain, watch, webgl } from './backend';
 import { loadBaked } from './baked';
 import { LAYER_LIVE, Shadows } from './render/core';
+import { alongGround } from './render/light';
 import { pickLods } from './render/lod';
 import { T, U, makeMacroMap, makeSkyMap, makeTextures, makeVolume, plain } from './render/env';
 import { COND, Post, sceneTarget, type Cond } from './render/post';
@@ -83,6 +84,8 @@ async function boot() {
   const sign = new THREE.Texture(signIm); sign.flipY = false; sign.generateMipmaps = true; sign.minFilter = THREE.LinearMipmapLinearFilter; sign.anisotropy = 4; sign.needsUpdate = true;
   makeTextures(layers, 4);
   buildScene(street, sign, scene); const cast = new Cast(scene, people, sign), gulls = new Gulls();
+  // These shadows were bent for one place on the slope and sank into the stones everywhere else
+  if (LIVE) for (const m of cast.shade) (m.material as THREE.NodeMaterial).positionNode = alongGround();
   scene.add(gulls.group, dust());
   if (LIVE) { const { fruit, tag, bag, box, coil, door, ropes } = cast.things; const movers = [...people.map((p) => p.root), cast.ball, ...cast['touch'], ...cast['shade'], ...fruit.map(([, m]) => m), tag, bag, box, coil, door, ...ropes.map((r) => r.mesh), ...gulls.group.children]; movers.forEach(live); post.sort(scene, movers); }
   cam.rotation.order = 'YXZ';
@@ -104,7 +107,7 @@ async function boot() {
     place(t); cast.pose(t, am, act); gulls.pose(am);
     // Once is enough for all the passes of a frame
     if (LIVE) { scene.matrixWorldAutoUpdate = false; scene.updateMatrixWorld(); }
-    pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) * (level > 5 ? 0.6 : 1) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
+    const tall = innerHeight > innerWidth ? 0.6 : 1; pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) * (level > 5 ? 0.6 : 1) : post.outH) * tall, studio ? 1e6 : post.outH * tall);
     const [f, s] = cast.focus(t);
     shadows.focus(renderer, scene, f, s);
     post.street(renderer, scene, cam);

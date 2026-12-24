@@ -6,9 +6,9 @@ type Group = { start: number; count: number; materialIndex: number };
 const crowd: { g: THREE.BufferGeometry; sets: Group[][]; o: THREE.Object3D }[] = [];
 export const people = (g: THREE.BufferGeometry, sets: Group[][], o: THREE.Object3D) => { g.groups = sets[0]; crowd.push({ g, sets, o }); };
 const at3 = new THREE.Vector3();
-// Switch only once the change is smaller than about a pixel and a half
-export function pickLods(cam: THREE.Vector3, height: number) {
-  for (const c of crowd) { const d = at3.setFromMatrixPosition(c.o.children[0].children[0].matrixWorld).distanceTo(cam) - 0.6, q = d / height; c.g.groups = c.sets[q > 0.0275 ? 2 : q > 0.012 ? 1 : 0]; }
+// Switch only once the change is smaller than about a pixel and a half. People have thin layers, and coarse ones open small holes: they wait until it is under a pixel of their own picture
+export function pickLods(cam: THREE.Vector3, height: number, theirs = height) {
+  for (const c of crowd) { const d = at3.setFromMatrixPosition(c.o.children[0].children[0].matrixWorld).distanceTo(cam) - 0.6, q = d / theirs; c.g.groups = c.sets[q > 0.055 ? 2 : q > 0.0275 ? 1 : 0]; }
   for (const l of list) {
     const s: THREE.Sphere = l.g.userData.at ?? l.g.boundingSphere!, n: number[] = l.g.userData.lod;
     const d = s.center.distanceTo(cam) - s.radius, q = (d / height) * (l.g.userData.far ?? 1);
