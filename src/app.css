@@ -60,10 +60,12 @@ h1 { font: 500 clamp(2.5rem, 5.6vw, 4.6rem) / 0.98 var(--serif); letter-spacing:
 .side.a { transform: translateX(-100%); padding-right: 20px; } .side.b { padding-left: 20px; }
 .back { position: absolute; left: max(20px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); padding: 0.6rem 0; font-size: 0.95rem; text-shadow: 0 0 10px rgb(20 17 14 / 0.75); }
 
+.note { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 76px); translate: -50% 0; z-index: 5; margin: 0; padding: 0.55rem 1rem; background: rgb(20 17 14 / 0.74); font-size: 0.95rem; white-space: nowrap; pointer-events: none; opacity: 0; animation: note 6s ease 0.4s; }
+@keyframes note { 8%, 85% { opacity: 1; } }
 .info { position: fixed; left: calc(env(safe-area-inset-left, 0px) + 6px); bottom: calc(env(safe-area-inset-bottom, 0px) + 4px); z-index: 6; padding: 2px 6px; background: rgb(20 17 14 / 0.74); font-size: 0.7rem; pointer-events: none; }
 
 .record, .record * { cursor: none !important; }
-.record .tools, .record .acts { display: none; }
+.record .tools, .record .note, .record .acts { display: none; }
 @media (orientation: portrait) {
   .end { background: linear-gradient(to top, rgb(22 18 15 / 0.86), rgb(22 18 15 / 0.74) 32%, rgb(22 18 15 / 0.42) 46%, rgb(22 18 15 / 0.13) 58%, rgb(22 18 15 / 0) 70%); }
   .end .in { top: auto; bottom: max(5vh, 28px); transform: none; max-width: none; }

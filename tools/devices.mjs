@@ -1,4 +1,4 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|pace ...]
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const parts = process.argv.slice(2), all = !parts.length, on = (k) => all || parts.includes(k), BASE = process.env.BASE ?? 'http://localhost:5199', S = 'screenshots/devices';
@@ -73,13 +73,82 @@ if (on('still')) {
   }
   await b.close();
 }
-// Phones of different speed: frame times are pretended, the page's own choice of level is real. "keeps" is what ?info=1 should end on
-const PACE = { fast: ['16.7', [0, 1]], middling: ['l <= 2 ? 26 : 16.7', [3]], weak: ['l <= 5 ? 34 : 16.7', [6]], saving_power: ['33.4', [0, 1], 33.4], saving_power_later: ['33.4', [4, 5]] };
-for (const [k, [ms, want, empty = 16.7]] of Object.entries(PACE)) if (on('pace') || on(k)) {
-  const b = await open(), p = await (await b.newContext({ ...PHONE, viewport: { width: 200, height: 434 } })).newPage();
-  await p.addInitScript(([ms, empty]) => { const r = requestAnimationFrame.bind(window), f = new Function('l', `return ${ms}`); let t = 0, was = 0; window.__n = 0; window.requestAnimationFrame = (g) => r((n) => { if (n !== was) { was = n; t += window.__ready ? f(window.__info.level) : empty; window.__n++; } g(t); }); }, [ms, empty]);
-  await p.goto(`${BASE}/?webgl&info=1`); await done(p); const first = await p.evaluate('__info.level'), seen = [first];
-  for (let i = 0; i < 60 && (await p.evaluate('window.__n')) < 1300; i++) { await p.waitForTimeout(400); const l = await p.evaluate('__info.level'); if (l !== seen.at(-1)) seen.push(l); }
-  const end = await p.evaluate('__info.level'), text = await p.textContent('.info'); ok(`${k} phone settles`, want.includes(end) && (k !== 'saving_power_later' || end === first), `levels ${seen.join(' > ')}   label: ${text}`); await b.close();
+// The sound: Silent mode on iPhones, a call, a locked screen, Mute, and silence before the tap. The level is measured just before the speaker, the place from the browser's own start calls
+if (on('sound')) {
+  const b = await open([...GPU, '--autoplay-policy=user-gesture-required']);
+  const start = async (ua, session, phone = true) => {
+    const p = await named(b, ['', ua, 5], phone); p.on('pageerror', (e) => ok('no page error', false, e.message));
+    await p.addInitScript((session) => {
+      window.__log = []; let type = 'auto'; if (session) Object.defineProperty(navigator, 'audioSession', { value: { get type() { return type; }, set type(v) { type = v; __log.push('session ' + v); } } });
+      const N = AudioNode.prototype, link = N.connect, S = AudioBufferSourceNode.prototype, go = S.start, A = AudioContext;
+      window.AudioContext = class extends A { constructor(...a) { super(...a); __log.push('sound opened'); window.__ctx = this; this.block = false; } resume() { return this.block ? Promise.reject(new DOMException('in a call', 'InvalidStateError')) : super.resume(); } };
+      N.connect = function (to, ...r) { if (window.__ctx && to === __ctx.destination) { window.__ear = __ctx.createAnalyser(); __ear.fftSize = 8192; link.call(this, __ear); } return link.call(this, to, ...r); };
+      S.start = function (when = 0, at = 0) { if (window.__ctx && this.context === __ctx) { window.__src = { when, at }; __log.push('plays'); } return go.call(this, when, at); };
+      window.__loud = () => { if (!window.__ear) return 0; const v = new Float32Array(8192); __ear.getFloatTimeDomainData(v); return Math.hypot(...v.filter((_, i) => i % 8 === 0)); };
+      // How far the sound is ahead of the picture, in seconds
+      window.__off = () => __src.at + (__ctx.currentTime - __src.when) - __info.clock;
+    }, session);
+    await p.goto(`${BASE}/?level=7`); await done(p); await p.waitForTimeout(1500); return p;
+  };
+  const loud = async (p) => { let m = 0; for (let i = 0; i < 6; i++) { m = Math.max(m, await p.evaluate('__loud()')); await p.waitForTimeout(120); } return m; }, clock = (p) => p.evaluate('__info.clock'), off = (p) => p.evaluate('__off()'), near = (v) => Math.abs(v) < 0.2;
+  const phone = `${ios}Version/26.0 Mobile/15E148 Safari/604.1`, note = (p) => p.evaluate(() => { const e = document.querySelector('.note'); return e ? +getComputedStyle(e).opacity : 0; });
+  let p = await start(phone, true);
+  ok('nothing plays or opens before the tap', (await p.evaluate('__log.length')) === 0); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(2500);
+  const log = await p.evaluate('__log'); ok('Silent mode: the page says it plays a film before any sound opens', log[0] === 'session playback' && log.indexOf('sound opened') > 0, log.join(', ')); ok('the sound starts once, from its beginning', log.filter((x) => x === 'plays').length === 1); ok('no note where the phone can be told', (await note(p)) === 0);
+  ok('the film is heard', (await loud(p)) > 0.01); ok('sound and picture together', near(await off(p)), (await off(p)).toFixed(2));
+  // A call while the picture stays on the screen: the sound may not start again until it ends
+  let was = await clock(p); await p.evaluate(() => { __ctx.block = true; return __ctx.suspend(); }); await p.waitForTimeout(3000); const during = await clock(p); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800);
+  ok('after a call the sound comes back by itself', (await p.evaluate('__ctx.state')) === 'running' && (await loud(p)) > 0.01); ok('after a call: together again', near(await off(p)), (await off(p)).toFixed(2)); ok('after a call: the picture never went back', during > was + 1.5 && (await clock(p)) > during, `${was.toFixed(1)} > ${during.toFixed(1)} > ${(await clock(p)).toFixed(1)}`);
+  // The clock of the sound stands still although the phone says it plays
+  await p.evaluate(() => { const stuck = __ctx.currentTime, own = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime').get, rest = __ctx.suspend; Object.defineProperty(__ctx, 'currentTime', { configurable: true, get: () => stuck }); __ctx.suspend = function () { delete __ctx.currentTime; delete __ctx.suspend; void own; return rest.call(this); }; }); was = await clock(p); await p.waitForTimeout(2500);
+  ok('a sound that got stuck is started again', !(await p.evaluate(() => Object.hasOwn(__ctx, 'currentTime'))) && (await loud(p)) > 0.01 && near(await off(p)) && (await clock(p)) > was + 1.5, (await off(p)).toFixed(2));
+  // Locked screen or another app: the page is hidden, and the sound is allowed again a little late
+  const hide = (v) => p.evaluate((v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await hide(true); await p.waitForTimeout(400); was = await clock(p); const quiet = await p.evaluate('__ctx.state'); await p.waitForTimeout(1500); const still = await clock(p); await p.evaluate(() => { __ctx.block = true; }); await hide(false); await p.waitForTimeout(900); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800);
+  ok('locked: sound and picture both wait', quiet === 'suspended' && still - was < 0.1, quiet); ok('unlocked: heard again and together', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2));
+  await p.click('[data-go=mute]'); await p.waitForTimeout(900); ok('Mute is silent', (await loud(p)) < 0.001); await p.evaluate(() => { __ctx.block = true; return __ctx.suspend(); }); await p.waitForTimeout(1200); await p.evaluate(() => { __ctx.block = false; }); await p.waitForTimeout(1800); ok('still muted after a call', (await loud(p)) < 0.001); await p.click('[data-go=mute]'); await p.waitForTimeout(900); ok('Sound on is heard, together', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2));
+  await p.click('[data-go=skip]'); await p.waitForTimeout(1800); await p.mouse.click(5, 300); await p.waitForTimeout(500); ok('silent after Exit', (await loud(p)) < 0.001); await p.context().close();
+  p = await start(phone, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1800);
+  const fits = await p.evaluate(() => { const n = document.querySelector('.note')?.getBoundingClientRect(), t = document.querySelector('.tools').getBoundingClientRect(); return !!n && n.left > 0 && n.right < innerWidth && n.top >= t.bottom; }); ok('an older iPhone shows the Silent mode note', (await note(p)) > 0.9 && fits, await p.evaluate(() => document.querySelector('.note')?.textContent ?? 'none')); await p.screenshot({ path: `${S}/silent_note.png` }); await p.waitForTimeout(6000); ok('the note goes away', (await note(p)) === 0); await p.context().close();
+  p = await start(win, false, false); await p.click('.play'); await p.waitForFunction('__info.mode === "film"'); await p.waitForTimeout(1500); ok('no note on a computer', (await note(p)) === 0); ok('heard on a computer', (await loud(p)) > 0.01 && near(await off(p)), (await off(p)).toFixed(2)); await b.close();
+}
+// The street is copied in rectangles behind the moving things. Drawn in software, where neighbouring pixels leak into each other, those rectangles may leave no line: the picture must match one with a single rectangle over the whole screen
+if (on('lines')) {
+  const b = await open(['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']), p = await (await b.newContext({ viewport: { width: 960, height: 415 } })).newPage(); p.setDefaultTimeout(400000);
+  await p.goto(`${BASE}/?webgl&level=6&t=0`); await p.waitForFunction('window.__ready||window.__err', null, { timeout: 400000 });
+  const r = await p.evaluate(() => {
+    const { post, drawScene, finish, none } = __r, c = document.querySelector('canvas'), x = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d', { willReadFrequently: true });
+    post.forget(); for (const t of [4.93, 4.97, 5]) { drawScene(t, t); finish(t, t, none, 0, 0); }
+    const shot = () => { post.fresh = false; finish(5, 5, none, 0, 0); x.drawImage(c, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; }, a = shot(), n = post.back.geometry.instanceCount, own = post.box;
+    post.box = function (...v) { own.apply(this, v); this.boxes[0].set(-0.01, -0.01, 1.01, 1.01); this.back.geometry.instanceCount = 1; }; const z = shot(); delete post.box;
+    let bad = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - z[i]) > 40) bad++; return { n, bad };
+  });
+  ok('no lines around moving things, drawn in software', r.n > 1 && r.bad === 0, `${r.n} rectangles, ${r.bad} wrong values`); await b.close();
+}
+// Devices of different speed. The time a frame takes is pretended (milliseconds for levels 0 to 7), the page's own choice of level and pace is real
+const IPHONE = [44, 40, 35, 31, 27, 22, 20, 18], SLOW = [120, 105, 90, 80, 70, 48, 45, 42];
+const PACE = {
+  fast: { cost: Array(8).fill(7), level: [0, 1], fps: 60 },
+  iphone: { cost: IPHONE, level: [1, 2, 3], fps: 30 },
+  slow: { cost: SLOW, level: [5, 6, 7], fps: 20 },
+  saving_power: { cost: IPHONE, empty: 33.4, level: [1, 2, 3], fps: 30 },
+  slow_moment: { cost: Array(8).fill(9), busy: [6, 11], level: [0, 1, 2], fps: 60, dips: true },
+  new_condition: { cost: Array(8).fill(9), change: true, level: [0, 1, 2], fps: 60 },
+  film_floor: { cost: Array(8).fill(130), film: true, level: [7] },
+};
+for (const [k, c] of Object.entries(PACE)) if (on('pace') || on(k)) for (const [who, opt, size] of [['phone', { ...PHONE, viewport: { width: 200, height: 434 } }, 400], ['computer', { viewport: { width: 480, height: 208 }, deviceScaleFactor: 1.5 }, 720]]) {
+  const b = await open([...GPU, '--disable-frame-rate-limit', '--disable-gpu-vsync']), p = await (await b.newContext(opt)).newPage(), empty = c.empty ?? 16.7;
+  await p.addInitScript(([cost, empty, busy]) => {
+    const r = requestAnimationFrame.bind(window); let t = 0, was = 0, drawn = 0, seen = 0; window.__log = []; window.__drawn = 0;
+    window.requestAnimationFrame = (g) => r((n) => {
+      if (n !== was) { was = n; let ms = empty; if (window.__ready) { if (!__r.own) { const own = (__r.own = __r.post.render).bind(__r.post); __r.post.render = (...a) => { window.__drawn++; return own(...a); }; window.__t0 = t; }
+        if (__drawn !== seen) { seen = __drawn; const s = (t - __t0) / 1000, w = window.__hitch-- > 0 ? 90 : cost[__info.level] * (busy && s > busy[0] && s < busy[1] ? 5 : 1); ms = Math.ceil(w / empty) * empty; __log.push([s, __info.level, document.querySelector('canvas').width]); } }
+        t += ms; window.__s = window.__ready ? (t - __t0) / 1000 : 0; } g(t); });
+  }, [c.cost, empty, c.busy]);
+  await p.goto(`${BASE}/?${who === 'phone' ? 'webgl' : ''}&info=1`); await done(p); const until = (s) => p.waitForFunction((s) => window.__s > s, s, { timeout: 90000 });
+  await p.click(c.film ? '.play' : '.open .link'); if (c.film) await p.waitForFunction('__info.mode === "film"', null, { timeout: 60000 }); const from = c.film ? await p.evaluate('window.__s') : 0;
+  if (c.change) for (const [i, n] of ['myopia', 'glaucoma', 'cataract', 'macula'].entries()) { await until(4 + i * 2); await p.evaluate((n) => { document.querySelector(`[data-c=${n}]`).click(); window.__hitch = 8; }, n); }
+  const LONG = c.film ? from + 20 : c.busy ? 46 : 34; await until(LONG); const log = await p.evaluate('__log'), last = log.filter((x) => x[0] > LONG - 6), end = last.at(-1)[1], fps = last.length / (last.at(-1)[0] - last[0][0]), least = Math.min(...log.filter((x) => x[0] > from + 1).map((x) => x[2])), steps = log.filter((x, i) => i && x[1] !== log[i - 1][1]).length, at = (s) => log.findLast((x) => x[0] < s)[1], deep = Math.max(...log.filter((x) => x[0] > 4 && (!c.change || x[0] < 12)).map((x) => x[1])), text = `level ${end}, ${fps.toFixed(0)} fps, ${steps} changes, lowest level after 4 s ${deep}, narrowest picture ${least} of ${size}`;
+  ok(`${k}, ${who}`, c.level.includes(end) && (!c.fps || Math.abs(fps - c.fps) < c.fps * 0.12) && steps < 24 && (c.film ? least >= size * 0.79 && least < size : least >= size - 1) && (!c.dips || deep > 4) && (!c.change || deep <= at(4)), text); await b.close();
 }
 console.log(bad ? `${bad} failed` : 'all passed');

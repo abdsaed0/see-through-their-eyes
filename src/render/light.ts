@@ -44,7 +44,7 @@ export const haze = (col: N, p: N) => {
   return mix(col, glow, f.mul(0.92));
 };
 
-export const dist = () => length(positionWorld.sub(cameraPosition));
+export const dist = () => length(positionWorld.sub(cameraPosition)).mul(U.who);
 
 export interface ShadeIn { P: N; N: N; Ng: N; V: N; albedo: N; rough: N; f0?: N; ao: N; trans?: N; hero?: boolean; soft?: N; spec?: N; shadowOffset?: number }
 export const shade = (i: ShadeIn) => {
@@ -163,7 +163,9 @@ export function surfaceNode(o: SurfOpt = {}) {
       const Rm = reflect(V.negate(), Nn), A: N = volA(P.add(Ng.mul(0.2)).add(Rm.mul(1.1))), e = mix(A.rgb.mul(1.3), skyLod(Rm, rough.mul(6)), smoothstep(0.12, 0.6, A.a).mul(smoothstep(-0.1, 0.15, Rm.y)));
       c.assign(c.mul(0.45).add(e.mul(alb).mul(1.5).mul(col.w)).add(U.sunCol.mul(alb).mul(pow(sat(dot(Nn, normalize(U.sunDir.add(V)))), float(8).div(rough.mul(rough))).mul(0.6)).mul(sunShadow(P, Ng))));
     });
-    return vec4(haze(c, P), o.alpha ? o.alpha() : dist());
+    // Lettering keeps the detail of the finished picture, like every other surface
+    const ink: N = o.alpha?.(); ink?.traverse((n: N) => { if (n.isTextureNode && n.value !== T.macro) n.biasNode = U.mip; });
+    return vec4(haze(c, P), ink ?? dist());
   })();
 }
 

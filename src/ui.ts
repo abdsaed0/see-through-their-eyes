@@ -47,6 +47,8 @@ export class UI {
   progress(k: number) { (this.open.querySelector('.load b') as HTMLElement).style.transform = `scaleX(${k})`; this.open.querySelector('.load')!.setAttribute('aria-valuenow', String(Math.round(k * 100))); }
   // Small print for testing, only with ?info=1
   info() { const e = el('<div class="info" aria-hidden="true"></div>'); document.body.append(e); return e; }
+  // For iPhones that cannot be asked to play in Silent mode
+  note() { document.querySelector('.note')?.remove(); const e = el('<p class="note" role="status">Turn off Silent mode for sound</p>'); e.addEventListener('animationend', () => e.remove()); document.body.append(e); }
   ready() { this.open.querySelector('.load')!.remove(); this.open.querySelector<HTMLElement>('.acts')!.hidden = false; document.body.classList.add('live'); }
   // No 3D here: a still from the film, a few words, and nothing to press that could not work
   fail() {
@@ -57,7 +59,7 @@ export class UI {
     this.open.querySelector('.in')!.append(el('<p class="sorry" role="alert">The 3D film could not start here, so this is a still from it. Try reloading the page, or open it in an up-to-date Chrome, Edge or Safari.</p>'));
     this.tools.classList.remove('on'); this.show(this.open);
   }
-  show(...on: HTMLElement[]) { for (const l of [this.open, this.film, this.exp, this.end]) l.classList.toggle('on', on.includes(l)); }
+  show(...on: HTMLElement[]) { if (!on.includes(this.film)) document.querySelector('.note')?.remove(); for (const l of [this.open, this.film, this.exp, this.end]) l.classList.toggle('on', on.includes(l)); }
   caption(s: Shot) {
     if (s.cap && s.cap !== this.last) { this.last = s.cap; const [a, b] = CAPTIONS[s.cap]; this.film.querySelector('h2')!.textContent = a; this.film.querySelector('p')!.textContent = b; }
     this.film.style.opacity = String(s.capK);
