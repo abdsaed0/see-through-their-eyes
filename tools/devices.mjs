@@ -175,8 +175,9 @@ if (on('lost')) {
   const b = await open([...GPU, '--autoplay-policy=no-user-gesture-required']);
   await Promise.all([async () => {
     const p = await small(b); await p.goto(`${BASE}/?webgl&level=1`); await done(p); const first = await state(p); await p.click('.play'); await p.waitForFunction('__info.clock > 9', null, { timeout: 60000 });
-    const at = (await state(p)).clock; await take(p); await p.waitForTimeout(1500); const w = await p.evaluate(() => ({ still: !!document.querySelector('.still'), bar: !!document.querySelector('.load b'), mb: __mem.now() / 1e6 })); await p.screenshot({ path: `${S}/lost_film.png` });
-    ok('lost in the film: the still and a bar stand in', w.still && w.bar); ok('lost in the film: everything is freed first', w.mb < 60, `${w.mb.toFixed(0)} MB left`); await back(p); await p.waitForTimeout(500); const r = await state(p);
+    const at = (await state(p)).clock; await take(p); await p.evaluate('__mem.peak = 0'); await p.waitForTimeout(1500); const w = await p.evaluate(() => ({ still: !!document.querySelector('.still'), bar: !!document.querySelector('.load b') })); await p.screenshot({ path: `${S}/lost_film.png` });
+    ok('lost in the film: the still and a bar stand in', w.still && w.bar); await back(p); await p.waitForTimeout(500); const r = await state(p), most = await p.evaluate('__mem.peak / 1e6');
+    ok('lost in the film: the old street is freed before the new one comes', most < r.mb + 25, `${most.toFixed(0)} MB at most`);
     ok('lost in the film: goes on where it was', r.mode === 'film' && r.clock - at > -0.5 && r.clock - at < 3, `from ${at.toFixed(1)} s, now ${r.clock.toFixed(1)} s`); ok('lost in the film: lighter', r.light === first.light + 1 && r.mb < first.mb * 0.7, `${first.mb} MB, now ${r.mb} MB`);
     const c0 = r.clock; await p.waitForTimeout(2500); const e = await state(p), sound = await p.evaluate('__info.clock'); ok('lost in the film: it plays on, on one canvas', e.clock - c0 > 1.5 && e.canvases === 1 && !e.still, `${(sound - c0).toFixed(1)} s later`); await p.screenshot({ path: `${S}/lost_film_back.png` }); await p.context().close();
   }, async () => {
