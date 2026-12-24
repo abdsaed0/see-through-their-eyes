@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { outputStruct, cameraFar, cameraNear, positionGeometry, viewZToPerspectiveDepth, Fn, If, Loop, agxToneMapping, clamp, select, cos, dot, exp, float, floor, fract, int, instanceIndex, length, max, min, mix, mod, normalize, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, vec2, vec3, vec4, abs } from './tsl';
+import { outputStruct, cameraFar, cameraNear, positionGeometry, viewZToPerspectiveDepth, Fn, If, Loop, agxToneMapping, clamp, select, cos, dot, exp, float, floor, fract, int, ivec2, instanceIndex, length, max, min, mix, mod, normalize, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, vec2, vec3, vec4, abs } from './tsl';
 import { T, U } from './env';
 import { LAYER_LIVE } from './core';
 
@@ -74,7 +74,8 @@ export class Post {
     // Everything soft is made from a small copy of the picture
     const small = live ? this.near : rt, S = src(small), whole = src(live ? this.full : rt),
       // The street is copied under the moving things only inside boxes around them. Everywhere else that picture is empty
-      cell = (uv: any, d: number) => abs(whole(floor(uv.div(this.outPx)).add(0.5 + d).mul(this.outPx)).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
+      // That exact pixel, never a blended read: on some chips a little of the next pixel leaks in, and black lines appear along the boxes
+      cell = (uv: any, d: number) => abs((texture((live ? this.full : rt).texture) as any).load(ivec2(clamp(floor(uv.div(this.outPx)).add(d), vec2(0), vec2(1).div(this.outPx).sub(1)).add(0.5))).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
       ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
 
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
@@ -231,7 +232,7 @@ export class Post {
     lay.fragmentNode = Fn(() => bite(screenUV))();
     lay.depthNode = viewZToPerspectiveDepth(this.histN.sample(screenUV).level(0).a.div(length(ray(screenUV))).negate(), cameraNear, cameraFar);
     lay.side = THREE.DoubleSide; const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; this.back = new THREE.Mesh(g, lay); this.back.frustumCulled = false; this.back.renderOrder = -1000; this.back.layers.set(LAYER_LIVE);
-    this.qNear = quad(Fn(() => { const out: any = vec4(0).toVar(), copy = (F: any) => { const t = this.outPx.mul(0.62), c = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => F(screenUV.add(t.mul(vec2(x, y)))).rgb).reduce((p, q) => p.add(q)).mul(0.25); out.assign(vec4(c, abs(F(floor(screenUV.div(this.outPx)).add(0.5).mul(this.outPx)).a))); }; If(boxed(screenUV, 2), () => copy(whole)).Else(() => copy((u: any) => this.histN.sample(u).level(0))); return out; })());
+    this.qNear = quad(Fn(() => { const out: any = vec4(0).toVar(), copy = (F: any, far: any) => { const t = this.outPx.mul(0.62), c = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => F(screenUV.add(t.mul(vec2(x, y)))).rgb).reduce((p, q) => p.add(q)).mul(0.25); out.assign(vec4(c, far)); }; If(boxed(screenUV, 2), () => copy(whole, cell(screenUV, 0))).Else(() => copy((u: any) => this.histN.sample(u).level(0), abs(this.histN.sample(floor(screenUV.div(this.outPx)).add(0.5).mul(this.outPx)).level(0).a))); return out; })());
     const X = src(this.auxB), up0 = src(this.up[0]), up1 = src(this.up[1]), up2 = src(this.up[2]), up3 = src(this.up[3]), bk = src(this.boke), dn1 = src(this.down[1]), dn2 = src(this.down[2]), dn4 = src(this.down[4]), PST = src(this.past);
     const W = this.w;
     this.qFinal = quad(Fn(() => {
