@@ -50,6 +50,7 @@ Add these to the address to change how it plays:
 | `?record=1` | Starts by itself with the controls hidden, for screen recording |
 | `?webgl` | Uses WebGL 2 even when WebGPU is available |
 | `?webgpu` | Uses WebGPU even where the page would choose WebGL 2, for testing |
+| `?light=1` | Uses the lighter version on a phone or tablet; `?light=2` is the lightest, `?light=0` the full one |
 | `?info=1` | Shows the quality level, drawing size and frames per second in a corner |
 
 In the film, `M` turns the sound off and on, and `Esc` goes back to the start. In Explore, the left and right arrow keys move the line, and up and down change the condition.
@@ -60,10 +61,12 @@ Chrome and Edge on computers use WebGPU. Every browser on iPhone and iPad, and S
 
 The first screen and Explore are always drawn at the screen's full sharpness. When a device is too slow for that, the page shows fewer frames per second instead of a softer picture. In the film it may also draw a little smaller.
 
+Phones and tablets have less memory, so there the same street is packed smaller: under 350 MB of graphics memory and under 80 MB in the page. If the 3D is lost all the same, for example during a call, the page starts it once more in a lighter version and goes on at the same place. If that fails too, a still appears with a **Try again** button. If the browser had to close the page, the next visit in that tab starts in a lighter version. `node tools/memory.mjs` counts the memory, and `node tools/devices.mjs` checks the rest.
+
 What has been tested so far:
 
 - **Chrome and Edge on one Windows laptop**, with WebGPU and with WebGL 2, plugged in and on battery. Chrome also at iPhone size.
-- **One iPhone.** The version before this one drew the whole street there with WebGL 2, but Explore was still soft, and the film was silent when the phone was in Silent mode. The changes made for both have been checked only at iPhone size in Chrome on the laptop, not yet on the phone.
+- **One iPhone.** The version before this one played the film to the end there, sharp and with sound. Then, in Explore, the phone ran out of memory. The smaller version made for that has been checked only at iPhone size in Chrome on the laptop, not yet on the phone.
 - **The choice of WebGL 2** on iPhone, iPad and Mac, only by giving Chrome the names those browsers use.
 
 Not tested: a real iPad, Safari on a Mac, Firefox and Android phones.
