@@ -23,7 +23,10 @@ function pickCode(): Code {
 }
 // Until done() is called, every texture leaves the page once the graphics side has it
 export function begin(renderer: THREE.WebGPURenderer) {
-  r = renderer; lean.code = pickCode(); const tx = inner()._textures, own = tx.updateTexture;
+  r = renderer; lean.code = pickCode();
+  // The screen has no depth here, but most programs are prepared for targets that do
+  const ask = renderer.compileAsync; renderer.compileAsync = function (...a) { renderer.depth = this.getRenderTarget()?.depthBuffer ?? false; try { return ask.apply(this, a); } finally { renderer.depth = false; } };
+  const tx = inner()._textures, own = tx.updateTexture;
   tx.updateTexture = function (t: THREE.Texture, o?: unknown) {
     const fresh = t.version > 0 && !t.isRenderTargetTexture && !(t as any).isDepthTexture && this.get(t).version !== t.version;
     // Faces move by numbers that need half the room
