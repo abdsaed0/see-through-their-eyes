@@ -1,4 +1,4 @@
-// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|pace ...]
+// Which way of drawing each browser gets, and what happens when it fails. BASE=http://localhost:4173 node tools/devices.mjs [names|full|shader|error|throw|crash|both|still|sound|lines|specks|pace ...]
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 const parts = process.argv.slice(2), all = !parts.length, on = (k) => all || parts.includes(k), BASE = process.env.BASE ?? 'http://localhost:5199', S = 'screenshots/devices';
@@ -124,6 +124,17 @@ if (on('lines')) {
     let bad = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - z[i]) > 40) bad++; return { n, bad };
   });
   ok('no lines around moving things, drawn in software', r.n > 1 && r.bad === 0, `${r.n} rectangles, ${r.bad} wrong values`); await b.close();
+}
+// Single bright dots on the walking woman, and light and dark dots where her shadow ends. A speck is a pixel far brighter, or far darker, than nearly all of its neighbours
+if (on('specks')) {
+  const b = await open(), p = await (await b.newContext({ ...PHONE, viewport: { width: 428, height: 781 }, deviceScaleFactor: 3 })).newPage(); await p.goto(`${BASE}/?webgl&level=6&t=0`); await done(p);
+  const r = await p.evaluate(async () => {
+    const T = 29.7, c = document.querySelector('canvas'), v = __r.cam.position.clone(), W = c.width, H = c.height; __film.at(T - 0.5); for (let i = 20; i >= 0; i--) { await new Promise(requestAnimationFrame); __r.render(T - i / 40); }
+    const x = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0);
+    const at = v.setFromMatrixPosition(__r.cast.all[4].by.hips.matrixWorld).project(__r.cam), X = (at.x / 2 + 0.5) * W, Y = (0.5 - at.y / 2) * H, count = (x0, y0, w, h) => { const d = x.getImageData(Math.round(x0), Math.round(y0), w, h).data, l = (i, j) => { const k = (j * w + i) * 4; return d[k] * 0.3 + d[k + 1] * 0.6 + d[k + 2] * 0.1; }; let n = 0; for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const near = []; for (let a = -1; a < 2; a++) for (let e = -1; e < 2; e++) if (a || e) near.push(l(i + a, j + e)); near.sort((p, q) => p - q); if (l(i, j) > near[5] + 32 || l(i, j) < near[2] - 32) n++; } return n; };
+    return { clothes: count(X - 35, Y - 150, 75, 135), shoes: count(X - 5, Y + 165, 45, 50), shadow: count(X - 150, Y + 235, 110, 40) };
+  });
+  ok('no specks on the walking woman or at the end of her shadow', r.clothes < 12 && r.shoes < 3 && r.shadow < 6, JSON.stringify(r)); await b.close();
 }
 // Devices of different speed. The time a frame takes is pretended (milliseconds for levels 0 to 7), the page's own choice of level and pace is real
 const IPHONE = [44, 40, 35, 31, 27, 22, 20, 18], SLOW = [120, 105, 90, 80, 70, 48, 45, 42];
