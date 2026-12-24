@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { T, U } from './env';
 import { SUN } from '../gen/sky';
 
-export const LAYER_STATIC = 1, LAYER_HERO = 2;
+export const LAYER_STATIC = 1, LAYER_HERO = 2, LAYER_LIVE = 3;
 const sun = new THREE.Vector3(...SUN);
 
 function shadowTarget(size: number) {

@@ -14,6 +14,8 @@ export const U: Record<string, any> = {
   heroM: uniform(new THREE.Matrix4()),
   heroOn: uniform(0),
   mip: uniform(0),
+  // Turns the stored distance below zero while the moving things are drawn
+  who: uniform(1),
   shadowTexel: uniform(1 / 4096),
   heroTexel: uniform(1 / 1024),
 };

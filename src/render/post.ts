@@ -1,13 +1,14 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, agxToneMapping, clamp, select, cos, dot, exp, float, floor, fract, int, length, max, min, mix, mod, normalize, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, vec2, vec3, vec4, abs } from './tsl';
+import { outputStruct, cameraFar, cameraNear, positionGeometry, viewZToPerspectiveDepth, Fn, If, Loop, agxToneMapping, clamp, select, cos, dot, exp, float, floor, fract, int, instanceIndex, length, max, min, mix, mod, normalize, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, vec2, vec3, vec4, abs } from './tsl';
 import { T, U } from './env';
+import { LAYER_LIVE } from './core';
 
 export function sceneTarget(w: number, h: number, samples: number, depthBuffer = true) {
   const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer, generateMipmaps: false });
   rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter;
   return rt;
 }
-const v3 = new THREE.Vector3();
+const v3 = new THREE.Vector3(), BOXES = 48;
 const target = () => sceneTarget(4, 4, 0, false);
 const quad = (node: any) => {
   const m = new THREE.NodeMaterial();
@@ -42,7 +43,7 @@ export class Post {
   dissolve = uniform(0);
   seed = uniform(0);
   shaftK = uniform(1);
-  private aspect = uniform(16 / 9);
+  private mip = 0; private aspect = uniform(16 / 9);
   private tanH = uniform(new THREE.Vector2(0.5, 0.3));
   private invView: any = uniform(new THREE.Matrix4());
   private camPos = uniform(new THREE.Vector3());
@@ -51,27 +52,30 @@ export class Post {
 
   // Steady picture gathered over several slightly shifted frames
   private hist = [target(), target()]; private flip = 0; private prevVP: any = uniform(new THREE.Matrix4()); private jit = uniform(new THREE.Vector2()); private inPx = uniform(new THREE.Vector2(1, 1)); private outPx = uniform(new THREE.Vector2(1, 1));
-  private crisp = uniform(0); private keep = uniform(0); private views: any[] = []; private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720; outW = 1280;
+  private keep = uniform(0); private qTemporal; private histN: any; frame = 0; temporal = false; outH = 720; outW = 1280;
   // Used only by the film export
   out: THREE.RenderTarget | null = null; nudge: [number, number] | null = null; spin = uniform(0);
-  // Things that move by themselves, followed so their old picture moves with them
-  movers: { o: THREE.Object3D; c: THREE.Vector3; r: number }[] = [];
-  private moves = Array.from({ length: 10 }, () => ({ at: uniform(new THREE.Vector4(0, -99, 0, 0)) as any, by: uniform(new THREE.Matrix4()) as any, was: new THREE.Matrix4() }));
-  private crowd: any = uniform(new THREE.Vector4(0, -99, 0, 0));
+  // The street stands still, so it can gather. Whatever moves is drawn over it in every frame, at the finished size and with smooth edges
+  full = sceneTarget(4, 4, 0); back: THREE.Mesh; movers: THREE.Object3D[] = []; private boxes = Array.from({ length: BOXES }, () => new THREE.Vector4()); private boxN: any = uniformArray(this.boxes, 'vec4'); near = target(); private front: THREE.Object3D[] = []; private still: THREE.Object3D[] = []; private around = new THREE.RenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); private qAround; private qNear;
   aux = target(); auxB = target(); boke = target(); past = target(); private held = target();
   down = [target(), target(), target(), target(), target()];
   up = [target(), target(), target(), target()];
   private gap = target(); private gapB = target(); private qGap; private qGapB;
   private qAux; private qAuxB; private qDown: THREE.QuadMesh[]; private qUp: THREE.QuadMesh[]; private qBoke; private qFinal; private qPast;
 
-  // How a touch screen gathers its picture: width of the filter, share of a new frame, how far the old picture may differ. x while moving, y while still
+  // How the live picture is gathered: width of the filter, share of a new frame, how far the old picture may differ. x while moving, y while still
   grip = { width: uniform(new THREE.Vector2(1.4, 3)), share: uniform(new THREE.Vector2(0.3, 0.2)), least: uniform(new THREE.Vector2(0.05, 0.012)), slack: uniform(new THREE.Vector2(1.4, 2.6)) }; private rest = uniform(0); private kept: THREE.RenderTarget | null = null;
 
-  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture, private hand = false) {
+  constructor(public rt: THREE.RenderTarget, floaters: THREE.Texture, field: THREE.Texture, private live = false) {
+    for (const t of this.around.textures) t.minFilter = t.magFilter = THREE.NearestFilter;
     // A finished picture needs no more than the screen itself holds
-    if (hand) for (const t of [this.past, this.held]) t.texture.type = THREE.UnsignedByteType;
-    const src = (t: THREE.RenderTarget) => { if (t !== rt) return (uv: any) => texture(t.texture, uv).level(0); const base: any = texture(rt.texture); this.views.push(base); return (uv: any) => base.sample(uv).level(0); };
-    const S = src(rt), ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
+    if (live) for (const t of [this.past, this.held]) t.texture.type = THREE.UnsignedByteType;
+    const src = (t: THREE.RenderTarget) => (uv: any) => texture(t.texture, uv).level(0);
+    // Everything soft is made from a small copy of the picture
+    const small = live ? this.near : rt, S = src(small), whole = src(live ? this.full : rt),
+      // The street is copied under the moving things only inside boxes around them. Everywhere else that picture is empty
+      cell = (uv: any, d: number) => abs(whole(floor(uv.div(this.outPx)).add(0.5 + d).mul(this.outPx)).a), boxed = (uv: any, d: number) => min(cell(uv, -d), cell(uv, d)).greaterThan(0),
+      ray = (uv: any) => vec3(uv.x.mul(2).sub(1).mul(this.tanH.x), uv.y.mul(-2).add(1).mul(this.tanH.y), -1);
 
     // Ambient occlusion from mirrored depth pairs, plus sunlight marched through the haze
     this.qAux = quad(Fn(() => {
@@ -109,7 +113,7 @@ export class Post {
 
     const texel = (t: THREE.RenderTarget) => { const u = uniform(new THREE.Vector2(1, 1)); this.onSize.push(() => u.value.set(1 / t.width, 1 / t.height)); return u; };
     this.qDown = this.down.map((_, i) => {
-      const from = i ? this.down[i - 1] : rt, f = src(from), t = texel(from);
+      const from = i ? this.down[i - 1] : small, f = src(from), t = texel(from);
       return quad(Fn(() => {
         const s = (x: number, y: number) => f(screenUV.add(t.mul(vec2(x, y)))).rgb;
         if (!i) {
@@ -171,70 +175,63 @@ export class Post {
     const gapA = tent(this.gap, 2), gapF = tent(this.gapB, 1);
     this.qGapB = quad(Fn(() => vec4(gapA(screenUV), 1))());
 
-    // Rebuild a full picture from jittered low-resolution frames
+    // Stepped edges are read along the edge, never across it
+    const along = (read: (o: any) => any, mc: any = read(vec2(0, 0)), ends?: any[]) => {
+      const tap = (o: any) => read(o).toVar() as any, lum = (c: any) => dot(c, vec3(0.3, 0.6, 0.1)), [nw, ne, sw, se] = (ends ?? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => read(vec2(x, y)))).map((c) => lum(c).toVar() as any), lm = lum(mc).toVar();
+      const lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se))), d: any = vec2(sw.add(se).sub(nw).sub(ne), nw.add(sw).sub(ne).sub(se)).toVar();
+      d.assign(clamp(d.div(min(abs(d.x), abs(d.y)).add(max(nw.add(ne).add(sw).add(se).mul(0.03), 0.008))), -6, 6));
+      const a = tap(d.mul(-1 / 6)).add(tap(d.mul(1 / 6))).mul(0.5).toVar(), b = a.mul(0.5).add(tap(d.mul(-0.5)).add(tap(d.mul(0.5))).mul(0.25)).toVar(), lb = lum(b).toVar();
+      return select(lb.lessThan(lo).or(lb.greaterThan(hi)), a, b);
+    };
+    // Rebuild a full picture from jittered low-resolution frames. What lies around each small pixel is worked out once, at the small size
+    const squash = (c: any) => c.div(max(max(c.x, c.y), c.z).add(1)), street = src(rt);
+    { const m1: any = [], m2: any = [], z: any = []; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const s = street(screenUV.add(this.inPx.mul(vec2(x, y)))).toVar(), c = squash(max(s.rgb, 0)).toVar(); m1.push(c); m2.push(c.mul(c)); z.push(float(1).div(max(s.a, 0.05)).toVar()); }
+      const sum = (l: any[]) => l.reduce((p, q) => p.add(q)), mean = sum(m1).div(9).toVar();
+      this.qAround = quad(outputStruct(vec4(mean, z.reduce((p: any, q: any) => min(p, q))), vec4(sqrt(max(sum(m2).div(9).sub(mean.mul(mean)), 0)).add(0.002), z.reduce((p: any, q: any) => max(p, q))))); }
     this.histN = texture(this.hist[0].texture);
     this.qTemporal = quad(Fn(() => {
-      const uv = screenUV, sz = float(1).div(this.inPx), q = uv.add(this.jit).mul(sz).toVar(), c0 = floor(q).add(0.5).toVar();
-      const sum = vec4(0).toVar(), m1 = vec3(0).toVar(), m2 = vec3(0).toVar(), near = float(1e5).toVar(), mid = float(0).toVar(), best = float(0).toVar(), still = float(this.rest).toVar(), walks = float(0).toVar(), pick = (v: any) => mix(v.x, v.y, still);
-      // On a touch screen the filter is as fine as the finished picture, not as the street behind it
-      const fine: any = hand ? this.inPx.div(this.outPx).mul(this.inPx.div(this.outPx)).x.mul(pick(this.grip.width)).toVar() : null;
-      const squash = (c: any) => c.div(max(max(c.x, c.y), c.z).add(1)), deep = vec3(0, 1e5, 0).toVar();
-      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-        if (x && y) continue;
-        const at = c0.add(vec2(x, y)), s: any = texture(rt.texture, at.mul(this.inPx)).level(0).toVar(), dl = at.sub(q), w = exp(dot(dl, dl).mul(hand ? fine.negate() : -2.6)).toVar(), c = squash(max(s.rgb, 0)).toVar();
-        sum.addAssign(vec4(c, 1).mul(w)); m1.addAssign(c); m2.addAssign(c.mul(c)); near.assign(min(near, s.a));
-        if (hand) { const q = float(1).div(max(s.a, 0.05)).toVar(); deep.assign(vec3(deep.x.add(q.mul(w)), min(deep.y, q), max(deep.z, q))); }
-        if (!x && !y) { mid.assign(s.a); best.assign(w); }
-      }
-      const cur = sum.xyz.div(hand ? max(sum.w, 1e-6) : sum.w).toVar(), mean = hand ? m1.div(5).toVar() : m1.div(5), sd = sqrt(max(m2.div(5).sub(mean.mul(mean)), 0)).mul(hand ? 1 : 1.3).add(0.002).toVar();
-      const wp = this.camPos.add(this.invView.mul(vec4(normalize(ray(uv)), 0)).xyz.mul(near)).toVar(), wo: any = wp.toVar();
-      if (hand) {
-        // One ball around everyone who moves; most of the picture is outside it
-        const by = (m: any) => { If(length(wp.sub(m.at.xyz)).lessThan(m.at.w), () => { wo.assign(m.by.mul(vec4(wp, 1)).xyz); }); };
-        If(length(wp.sub(this.crowd.xyz)).lessThan(this.crowd.w), () => { this.moves.forEach(by); });
-      } else for (const m of this.moves) wo.assign(select(length(wp.sub(m.at.xyz)).lessThan(m.at.w), m.by.mul(vec4(wp, 1)).xyz, wo));
-      // People who walk are never treated as a still picture
-      if (hand) {
-        walks.assign(step(0.0002, length(wo.sub(wp))));
-        // The ball around a person also holds some street, which did not move: keep whichever old place looks like what is here now
-        If(walks.greaterThan(0.5), () => {
-          const off = (at: any) => { const c: any = this.prevVP.mul(vec4(at, 1)).toVar(), h: any = this.histN.sample(vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5))).level(0).toVar(), e = abs(squash(max(h.rgb, 0)).sub(mean)).div(sd.add(0.01)).toVar(), z = float(1).div(max(h.a, 0.05)).toVar(); return max(max(e.x, e.y), e.z).add(smoothstep(0.01, 0.06, max(deep.y.sub(z), z.sub(deep.z)).div(deep.y)).mul(4)).toVar(); };
-          const stayed = off(wp), moved = off(wo);
-          If(stayed.add(0.5).lessThan(moved), () => { wo.assign(wp); walks.assign(smoothstep(0.4, 1.4, stayed)); still.assign(0); });
-        });
-        still.mulAssign(walks.oneMinus()); sd.mulAssign(pick(this.grip.slack));
-      }
-      const cl: any = this.prevVP.mul(vec4(wo, 1)).toVar(), pu = vec2(cl.x.div(cl.w).mul(0.5).add(0.5), cl.y.div(cl.w).mul(-0.5).add(0.5)).toVar();
-      const inside = step(0, pu.x).mul(step(pu.x, 1)).mul(step(0, pu.y)).mul(step(pu.y, 1)).mul(this.keep).toVar();
+      const uv = screenUV, sz = float(1).div(this.inPx), q = uv.add(this.jit).mul(sz).toVar(), c0 = floor(q).add(0.5).toVar(), at = c0.mul(this.inPx).toVar(), pick = (v: any) => mix(v.x, v.y, this.rest);
+      const A: any = texture(this.around.textures[0], at).level(0).toVar(), B: any = texture(this.around.textures[1], at).level(0).toVar(), mean = A.xyz, sd = B.xyz.mul(pick(this.grip.slack)).toVar(), deep = vec2(A.w, B.w), near = float(1).div(B.w).toVar();
+      // The filter is as fine as the finished picture, not as the street behind it
+      const dl = c0.sub(q), best = exp(dot(dl, dl).mul(this.inPx.div(this.outPx).mul(this.inPx.div(this.outPx)).x.mul(pick(this.grip.width))).negate()).toVar();
+      const h = floor(q.sub(0.5)).toVar(), cur = squash(max(street(h.add(0.5).add(smoothstep(0.2, 0.8, q.sub(0.5).sub(h))).mul(this.inPx)).rgb, 0)).toVar(), own = float(1).div(max(street(at).a, 0.05)).toVar();
+      const old = vec3(0).toVar(), was = float(0).toVar(), inside = float(this.keep).toVar();
+      // A view that stands still reads its last picture point by point
+      If(this.rest.greaterThan(0.5), () => { const l: any = this.histN.sample(uv).level(0).toVar(); old.assign(l.rgb); was.assign(l.a); }).Else(() => {
+      const wp = this.camPos.add(this.invView.mul(vec4(normalize(ray(uv)), 0)).xyz.mul(near)), cl: any = this.prevVP.mul(vec4(wp, 1)).toVar(), pu = vec2(cl.x.div(cl.w).mul(0.5).add(0.5), cl.y.div(cl.w).mul(-0.5).add(0.5)).toVar();
+      inside.mulAssign(step(0, pu.x).mul(step(pu.x, 1)).mul(step(0, pu.y)).mul(step(pu.y, 1)));
       // Sharp cubic read of the last picture
       const o = float(1).div(this.outPx), p1 = floor(pu.mul(o).sub(0.5)).add(0.5).toVar(), f = pu.mul(o).sub(p1).toVar();
       const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
-      const w12 = w1.add(w2).toVar(), t0 = p1.sub(1).mul(this.outPx).toVar(), t3 = p1.add(2).mul(this.outPx).toVar(), t12 = p1.add(w2.div(w12)).mul(this.outPx).toVar(), H = (u: any) => this.histN.sample(u).level(0).rgb;
+      const w12 = w1.add(w2).toVar(), t0 = p1.sub(1).mul(this.outPx).toVar(), t3 = p1.add(2).mul(this.outPx).toVar(), t12 = p1.add(w2.div(w12)).mul(this.outPx).toVar(), H = (u: any) => this.histN.sample(u).level(0), mid = H(vec2(t12.x, t12.y)).toVar();
       const k = [w12.x.mul(w0.y), w0.x.mul(w12.y), w12.x.mul(w12.y), w3.x.mul(w12.y), w12.x.mul(w3.y)], kt = k[0].add(k[1]).add(k[2]).add(k[3]).add(k[4]);
-      const old: any = H(vec2(t12.x, t0.y)).mul(k[0]).add(H(vec2(t0.x, t12.y)).mul(k[1])).add(H(vec2(t12.x, t12.y)).mul(k[2])).add(H(vec2(t3.x, t12.y)).mul(k[3])).add(H(vec2(t12.x, t3.y)).mul(k[4])).div(kt).toVar();
+      old.assign(H(vec2(t12.x, t0.y)).rgb.mul(k[0]).add(H(vec2(t0.x, t12.y)).rgb.mul(k[1])).add(mid.rgb.mul(k[2])).add(H(vec2(t3.x, t12.y)).rgb.mul(k[3])).add(H(vec2(t12.x, t3.y)).rgb.mul(k[4])).div(kt)); was.assign(mid.a);
+      });
       old.assign(squash(max(old, 0)));
       // Pull stale colour back to what is there now
       const dv = old.sub(mean).toVar(), un = abs(dv.div(sd)), mx = max(max(un.x, un.y), un.z);
       old.assign(select(mx.greaterThan(1), mean.add(dv.div(mx)), old));
-      const share = hand ? max(best.mul(pick(this.grip.share)), pick(this.grip.least)) : clamp(best.mul(0.17), 0.035, 0.2), keep = inside.mul(float(1).sub(share)).toVar();
-      if (hand) {
-        // Where someone has just moved away, or the colour is far off, the old picture is dropped and the new one drawn softly, without steps
-        const was = float(1).div(max(this.histN.sample(pu).level(0).a, 0.05)).toVar(), gone = max(smoothstep(0.03, 0.12, max(deep.y.sub(was), was.sub(deep.z)).div(deep.y)), max(smoothstep(1.6, 5, mx).mul(0.6), smoothstep(0.7, 1.8, mx).mul(walks).mul(0.8))).toVar(), fresh = max(max(gone, inside.oneMinus()), walks.mul(0.85)).toVar();
-        // One small frame has stepped edges, so it is read along the edge, never across it
-        If(fresh.greaterThan(0.01), () => {
-          const tap = (o: any) => squash(max((texture(rt.texture, q.add(o).mul(this.inPx)).level(0) as any).rgb, 0)).toVar() as any, lum = (c: any) => dot(c, vec3(0.3, 0.6, 0.1));
-          const mc = tap(vec2(0, 0)), nw = lum(tap(vec2(-1, -1))).toVar(), ne = lum(tap(vec2(1, -1))).toVar(), sw = lum(tap(vec2(-1, 1))).toVar(), se = lum(tap(vec2(1, 1))).toVar(), lm = lum(mc).toVar();
-          const lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
-          const along: any = vec2(sw.add(se).sub(nw).sub(ne), nw.add(sw).sub(ne).sub(se)).toVar();
-          along.assign(clamp(along.div(min(abs(along.x), abs(along.y)).add(max(nw.add(ne).add(sw).add(se).mul(0.03), 0.008))), -6, 6));
-          const a = tap(along.mul(-1 / 6)).add(tap(along.mul(1 / 6))).mul(0.5).toVar(), b = a.mul(0.5).add(tap(along.mul(-0.5)).add(tap(along.mul(0.5))).mul(0.25)).toVar(), lb = lum(b).toVar();
-          cur.assign(mix(cur, select(lb.lessThan(lo).or(lb.greaterThan(hi)), a, b), fresh));
-        });
-        keep.mulAssign(gone.oneMinus()); mid.assign(float(1).div(mix(deep.x.div(max(sum.w, 1e-6)), clamp(was, deep.y, deep.z), keep)));
-      }
+      // What was hidden until now has no old picture
+      const share = max(best.mul(pick(this.grip.share)), pick(this.grip.least)); was.assign(float(1).div(max(was, 0.05)));
+      const gone = smoothstep(0.03, 0.12, max(deep.x.sub(was), was.sub(deep.y)).div(deep.x)).toVar(), fresh = max(gone, inside.oneMinus()).toVar(), keep = inside.mul(float(1).sub(share)).mul(gone.oneMinus()).toVar();
+      // One small frame has stepped edges, so it is read along the edge, never across it
+      If(fresh.greaterThan(0.01), () => {
+        cur.assign(mix(cur, along((o) => squash(max(street(q.add(o).mul(this.inPx)).rgb, 0))), fresh));
+      });
       const res: any = mix(cur, old, keep).toVar();
-      return vec4(res.div(max(float(1).sub(max(max(res.x, res.y), res.z)), 0.008)), mid);
+      return vec4(res.div(max(float(1).sub(max(max(res.x, res.y), res.z)), 0.008)), float(1).div(mix(own, clamp(was, deep.x, deep.y), keep)));
     })());
+    // The gathered street with its distances, laid down first so the moving things stand behind and in front of the right walls
+    const lay = new THREE.NodeMaterial(); lay.fog = false; lay.depthFunc = THREE.AlwaysDepth; { const b = this.boxN.element(instanceIndex), pad = this.outPx.mul(4), q = mix(b.xy.sub(pad), b.zw.add(pad), positionGeometry.xy); lay.vertexNode = vec4(q.x.mul(2).sub(1), q.y.mul(-2).add(1), 0, 1); }
+    // Gathered pictures lose a little bite; give it back
+    const bite = (uv: any) => {
+      const at = (x: number, y: number) => this.histN.sample(uv.add(this.outPx.mul(vec2(x, y)))).level(0).toVar() as any, m = at(0, 0), c = m.rgb, n = [at(1, 0).rgb, at(-1, 0).rgb, at(0, 1).rgb, at(0, -1).rgb], av = n[0].add(n[1]).add(n[2]).add(n[3]).mul(0.25), lo = min(min(n[0], n[1]), min(n[2], n[3])), hi = max(max(n[0], n[1]), max(n[2], n[3]));
+      return vec4(clamp(c.add(c.sub(av).mul(0.55)), min(lo, c).mul(0.9), max(hi, c).mul(1.1)), m.a);
+    };
+    lay.fragmentNode = Fn(() => bite(screenUV))();
+    lay.depthNode = viewZToPerspectiveDepth(this.histN.sample(screenUV).level(0).a.div(length(ray(screenUV))).negate(), cameraNear, cameraFar);
+    lay.side = THREE.DoubleSide; const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; this.back = new THREE.Mesh(g, lay); this.back.frustumCulled = false; this.back.renderOrder = -1000; this.back.layers.set(LAYER_LIVE);
+    this.qNear = quad(Fn(() => { const out: any = vec4(0).toVar(), copy = (F: any) => { const t = this.outPx.mul(0.62), c = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => F(screenUV.add(t.mul(vec2(x, y)))).rgb).reduce((p, q) => p.add(q)).mul(0.25); out.assign(vec4(c, abs(F(floor(screenUV.div(this.outPx)).add(0.5).mul(this.outPx)).a))); }; If(boxed(screenUV, 2), () => copy(whole)).Else(() => copy((u: any) => this.histN.sample(u).level(0))); return out; })());
     const X = src(this.auxB), up0 = src(this.up[0]), up1 = src(this.up[1]), up2 = src(this.up[2]), up3 = src(this.up[3]), bk = src(this.boke), dn1 = src(this.down[1]), dn2 = src(this.down[2]), dn4 = src(this.down[4]), PST = src(this.past);
     const W = this.w;
     this.qFinal = quad(Fn(() => {
@@ -250,12 +247,14 @@ export class Post {
         uv.addAssign(wv.mul(0.066).mul(ring).sub(pinch).mul(mac).mul(scale).div(vec2(this.aspect, 1)));
         smudge.assign(smoothstep(0.142, 0.056, rv.add(wv.x.mul(0.1)).add(wv.y.mul(0.06))).mul(mac));
       });
-      const s0 = S(uv).toVar(), c: any = s0.rgb.toVar(), x = X(uv).toVar();
-      // Gathered pictures lose a little bite; give it back
-      If(this.crisp.greaterThan(0), () => {
-        const n = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => S(uv.add(this.outPx.mul(vec2(a, b)))).rgb.toVar() as any), av = n[0].add(n[1]).add(n[2]).add(n[3]).mul(0.25), lo = min(min(n[0], n[1]), min(n[2], n[3])), hi = max(max(n[0], n[1]), max(n[2], n[3]));
-        c.assign(clamp(c.add(c.sub(av).mul(this.crisp)), min(lo, c).mul(0.9), max(hi, c).mul(1.1)));
-      });
+      const s0: any = live ? vec4(0).toVar() : whole(uv).toVar(), c: any = s0.rgb.toVar(), x = X(uv).toVar();
+      // Only the moving things carry a distance below zero: their edges are smoothed here
+      if (live) If(select(mac.greaterThan(0.001), boxed(uv, 1), cell(uv, 0).greaterThan(0)), () => {
+        s0.assign(whole(uv)); c.assign(s0.rgb);
+        const read = (o: any) => whole(uv.add(this.outPx.mul(o))), ends = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => read(vec2(x, y)).toVar() as any);
+        If(min(min(ends[0].a, ends[1].a), min(min(ends[2].a, ends[3].a), s0.a)).lessThan(0), () => { const e: any = along((o) => squash(read(o).rgb), squash(c), ends.map((v) => squash(v.rgb))).toVar(); c.assign(e.div(max(float(1).sub(max(max(e.x, e.y), e.z)), 0.008))); });
+        s0.a.assign(abs(s0.a));
+      }).Else(() => { s0.assign(bite(uv)); c.assign(s0.rgb); });
       const co = coc(s0.a).mul(max(side, step(0.0001, this.aperture))).toVar();
       const l0 = dot(c, vec3(0.3, 0.6, 0.1));
       c.mulAssign(mix(float(1), x.x, mix(0.9, 0.3, smoothstep(0.25, 1.6, l0))));
@@ -330,17 +329,17 @@ export class Post {
   private onSize: (() => void)[] = [];
   // Scene size, then the size the finished picture is gathered at
   resize(sw: number, sh: number, w = sw, h = sh, smooth = false, soft = Math.min(1, (sw * 1.35) / w)) {
-    // A touch screen carries its picture over to the new size, so nobody sees the change
-    if (this.hand && this.temporal && (this.hist[0].width !== w || this.hist[0].height !== h) && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); this.hist = [target(), target()]; }
-    U.mip.value = smooth ? Math.log2(sw / w) - 0.35 : 0; this.crisp.value = smooth ? 0.55 : 0; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0;
+    // The picture is carried over to the new size, so nobody sees the change
+    if (this.live && this.temporal && (this.hist[0].width !== w || this.hist[0].height !== h) && !this.kept) { this.kept = this.hist[this.flip]; this.hist[1 - this.flip].dispose(); this.hist = [target(), target()]; }
+    this.mip = smooth ? Math.log2(sw / w) - 0.35 : 0; U.mip.value = this.mip; this.temporal = smooth; this.outH = h; this.outW = w; this.frame = 0; this.keep.value = 0; this.calm = 0;
     const n = smooth ? 1 : 4;
     if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); }
     this.rt.setSize(sw, sh); this.inPx.value.set(1 / sw, 1 / sh); this.outPx.value.set(1 / w, 1 / h);
-    this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4)));
-    this.views.forEach((v) => (v.value = smooth ? this.hist[0].texture : this.rt.texture));
+    this.hist.forEach((t) => (smooth ? t.setSize(w, h) : t.setSize(4, 4))); if (smooth) { this.full.setSize(w, h); this.around.setSize(sw, sh); }
     this.past.setSize(w, h); this.held.setSize(w, h);
     // Soft passes need no more pixels than the scene itself had
     const f = (t: THREE.RenderTarget, k: number) => t.setSize(Math.max(2, Math.round((w * soft) / k)), Math.max(2, Math.round((h * soft) / k)));
+    if (smooth) f(this.near, 1);
     f(this.aux, 2); f(this.auxB, 2); f(this.boke, 2);
     this.down.forEach((t, i) => f(t, 2 << i)); this.up.forEach((t, i) => f(t, 2 << i));
     f(this.gap, 24); f(this.gapB, 24);
@@ -367,42 +366,86 @@ export class Post {
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
   private last = new THREE.Vector3(1e9, 0, 0); private lastDir = new THREE.Vector3(); private vp = new THREE.Matrix4();
-  private follow() {
-    this.movers.forEach((m, i) => { const q = this.moves[i], w = m.o.matrixWorld; q.by.value.copy(w).invert().premultiply(q.was); const p = v3.copy(m.c).applyMatrix4(w); q.at.value.set(p.x, p.y, p.z, m.r); });
-    const c = this.crowd.value.set(0, 0, 0, 0), n = this.moves.length; for (const { at } of this.moves) { c.x += at.value.x / n; c.y += at.value.y / n; c.z += at.value.z / n; }
-    for (const { at: { value: a } } of this.moves) c.w = Math.max(c.w, Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z) + a.w);
+  private frame3 = new THREE.Matrix4(); private ball = new THREE.Sphere(); private p4 = new THREE.Vector4();
+  private box(cam: THREE.PerspectiveCamera) {
+    const m = this.frame3.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), k = cam.projectionMatrix.elements; let n = 0, b = this.boxes[0], any = false;
+    const add = (x: number, y: number, z: number, R: number) => {
+      const p = this.p4.set(x, y, z, 1).applyMatrix4(m), w = Math.max(p.w - R, 0.05); if (p.w < -R) return;
+      const u = p.w < 0.05 ? 0.5 : p.x / p.w / 2 + 0.5, v = p.w < 0.05 ? 0.5 : 0.5 - p.y / p.w / 2, e = p.w < R * 1.5 ? 2 : (R * k[0]) / w / 2 + 0.002, f = p.w < R * 1.5 ? 2 : (R * k[5]) / w / 2 + 0.002;
+      b.set(Math.min(b.x, u - e), Math.min(b.y, v - f), Math.max(b.z, u + e), Math.max(b.w, v + f)); any = true;
+    };
+    for (const g of this.movers) {
+      if (n === BOXES) break;
+      b = this.boxes[n].set(9, 9, -9, -9); any = false;
+      g.traverseVisible((o: any) => {
+        if (o.isSkinnedMesh) for (const t of o.skeleton.bones) { const e = t.matrixWorld.elements; add(e[12], e[13], e[14], /head/i.test(t.name) ? 0.42 : 0.2); }
+        else if (o.isMesh) { if (o.geometry.attributes.position.usage === THREE.DynamicDrawUsage) o.geometry.computeBoundingSphere(); const s = this.ball.copy(o.boundingSphere ?? o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)).applyMatrix4(o.matrixWorld); add(s.center.x, s.center.y, s.center.z, s.radius); }
+      });
+      if (!any || b.x > 1 || b.y > 1 || b.z < 0 || b.w < 0) continue;
+      b.set(Math.max(b.x, -0.01), Math.max(b.y, -0.01), Math.min(b.z, 1.01), Math.min(b.w, 1.01)); n++;
+    }
+    // Boxes that together cover more than the screen become one
+    let area = 0; for (let i = 0; i < n; i++) { b = this.boxes[i]; area += (b.z - b.x) * (b.w - b.y); }
+    if (area > 1) { for (let i = 1; i < n; i++) { b = this.boxes[i]; const a = this.boxes[0]; a.set(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.z, b.z), Math.max(a.w, b.w)); } n = 1; }
+    (this.back.geometry as THREE.InstancedBufferGeometry).instanceCount = n; this.back.visible = n > 0;
   }
-  forget() { this.keep.value = 0; this.last.x = 1e9; }
+  // Each pass walks only through what it draws: bones and the other half of the scene are left out
+  sort(scene: THREE.Scene, movers: THREE.Object3D[]) {
+    this.movers = movers; scene.add(this.back);
+    const top = new Set<THREE.Object3D>([this.back]); for (let o of movers) { while (o.parent && o.parent !== scene) o = o.parent; top.add(o); }
+    this.front = [...top]; this.still = scene.children.filter((o) => !top.has(o));
+    scene.traverse((o) => { if ((o as THREE.Bone).isBone) { let empty = true; o.traverse((c) => { if ((c as THREE.Mesh).isMesh) empty = false; }); if (empty) o.visible = false; } });
+  }
+  private only(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.Camera, list: THREE.Object3D[]) { const all = scene.children; if (list.length) scene.children = list; r.render(scene, cam); scene.children = all; }
+  // While the view stands still the street hardly changes, so its left half, its right half and the gathering may take turns. What moves is new in every frame
+  turns = 1; private turn = 0; private fresh = true; private calm = 0; private seen = new THREE.Matrix4(); private half = new THREE.Matrix4(); private cut = new THREE.Frustum();
+  street(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
+    this.calm = this.temporal && this.keep.value && this.seen.equals(cam.matrixWorld) ? this.calm + 1 : 0; this.seen.copy(cam.matrixWorld);
+    const n = this.calm < 12 ? 1 : this.turns; this.turn = n === 1 ? 0 : (this.turn + 1) % n; this.fresh = this.turn === 0; if (n > 1 && this.fresh) return;
+    this.jitter(cam); const rt = this.rt, hidden: THREE.Object3D[] = [];
+    if (n === 3) {
+      const right = this.turn === 2, w = rt.width >> 1; rt.scissor.set(right ? w : 0, 0, right ? rt.width - w : w, rt.height); rt.scissorTest = true; r.autoClear = !right;
+      // Leave out what lies wholly in the other half
+      this.half.makeScale(2, 1, 1); this.half.elements[12] = right ? -1 : 1; this.cut.setFromProjectionMatrix(this.half.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
+      for (const o of scene.children as THREE.Mesh[]) if (o.isMesh && o.visible && o.frustumCulled && o.layers.test(cam.layers) && !this.cut.intersectsObject(o)) { o.visible = false; hidden.push(o); }
+    }
+    r.setRenderTarget(rt); this.only(r, scene, cam, this.still); r.setRenderTarget(null);
+    if (n === 3) { rt.scissor.set(0, 0, rt.width, rt.height); rt.scissorTest = false; r.autoClear = true; hidden.forEach((o) => { o.visible = true; }); }
+  }
+  private over(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
+    this.box(cam);
+    const all = cam.layers.mask; cam.layers.set(LAYER_LIVE); U.mip.value = 0; this.histN.value = this.hist[this.flip].texture;
+    U.who.value = -1; r.setRenderTarget(this.full); this.only(r, scene, cam, this.front); cam.layers.mask = all; U.who.value = 1; r.setRenderTarget(this.near); this.qNear.render(r); r.setRenderTarget(null); U.mip.value = this.mip;
+  }
+  forget() { this.calm = 0; this.keep.value = 0; this.last.x = 1e9; }
   private gather(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
     cam.updateProjectionMatrix();
     const d = cam.getWorldDirection(new THREE.Vector3());
     // A cut starts a fresh picture
     this.keep.value = this.last.distanceTo(cam.position) < 0.6 && d.dot(this.lastDir) > 0.97 ? 1 : 0;
     this.rest.value = this.last.distanceTo(cam.position) < 1e-5 && d.dot(this.lastDir) > 1 - 1e-9 ? 1 : 0;
-    this.last.copy(cam.position); this.lastDir.copy(d); this.follow();
+    this.last.copy(cam.position); this.lastDir.copy(d);
     this.histN.value = (this.kept ?? this.hist[this.flip]).texture; this.flip ^= 1;
-    r.setRenderTarget(this.hist[this.flip]); this.qTemporal.render(r);
-    this.views.forEach((v) => (v.value = this.hist[this.flip].texture));
+    r.setRenderTarget(this.around); this.qAround.render(r); r.setRenderTarget(this.hist[this.flip]); this.qTemporal.render(r);
     this.kept?.dispose(); this.kept = null;
-    this.movers.forEach((m, i) => this.moves[i].was.copy(m.o.matrixWorld));
     this.prevVP.value.copy(this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); this.frame++;
   }
 
   // Every pass asked for at once, so the graphics driver can build them side by side
   compile(r: THREE.WebGPURenderer) {
     return this.ask(r, (go) => {
-      if (this.temporal) go(this.qTemporal, this.hist[0]);
+      if (this.temporal) { go(this.qAround, this.around); go(this.qTemporal, this.hist[0]); go(this.qNear, this.near); }
       go(this.qAux, this.aux); go(this.qAuxB, this.auxB); this.qDown.forEach((q, i) => go(q, this.down[i])); this.qUp.forEach((q, i) => go(q, this.up[i])); go(this.qBoke, this.boke); go(this.qGap, this.gap); go(this.qGapB, this.gapB); go(this.qFinal, null);
     });
   }
-  render(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera) {
+  render(r: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
     this.aspect.value = cam.aspect;
     const th = Math.tan((cam.fov * Math.PI) / 360);
     this.tanH.value.set(th * cam.aspect, th);
     this.invView.value.copy(cam.matrixWorld); this.camPos.value.copy(cam.position);
-    if (this.temporal) this.gather(r, cam);
+    const gather = !this.temporal || this.fresh; if (this.temporal) { if (gather) this.gather(r, cam); this.over(r, scene, cam); }
     const go = (q: THREE.QuadMesh, t: THREE.RenderTarget) => { r.setRenderTarget(t); q.render(r); };
-    go(this.qAux, this.aux); go(this.qAuxB, this.auxB);
+    if (gather) { go(this.qAux, this.aux); go(this.qAuxB, this.auxB); }
     this.qDown.forEach((q, i) => go(q, this.down[i]));
     for (let i = 3; i >= 0; i--) go(this.qUp[i], this.up[i]);
     if (this.w.myopia.value > 0.001 || this.aperture.value > 0) go(this.qBoke, this.boke);

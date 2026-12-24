@@ -1,8 +1,8 @@
 // Chooses how sharp the street is drawn and how many frames a second are shown, from how the frames really arrive.
 // A view that stands still never gives up the screen's full sharpness: when it is too slow it shows fewer frames, evenly spaced
 
-// Parts of the screen's own size: the finished picture in the film, the street behind it in the film and in still views
-export const LEVELS = [[1, 0.84, 0.84], [1, 0.75, 0.75], [1, 0.66, 0.66], [1, 0.58, 0.58], [1, 0.5, 0.5], [1, 0.46, 0.5], [0.9, 0.46, 0.42], [0.8, 0.45, 0.42]] as const;
+// Parts of the screen's own size: the finished picture in the film, the street behind it in the film and in still views, and over how many frames a still street is spread
+export const LEVELS = [[1, 0.84, 0.84, 1], [1, 0.75, 0.75, 1], [1, 0.66, 0.66, 1], [1, 0.58, 0.58, 1], [1, 0.5, 0.5, 1], [1, 0.46, 0.5, 2], [0.9, 0.46, 0.42, 2], [0.8, 0.45, 0.42, 3]] as const;
 interface Rung { level: number; fps: number }
 const row = (fps: number, from: number, to: number): Rung[] => Array.from({ length: to - from + 1 }, (_, i) => ({ level: from + i, fps }));
 // From best to lightest. A slower beat starts again at a sharper level, because it has more time for each frame

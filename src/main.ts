@@ -15,7 +15,7 @@ import { LEVELS, Pace } from './pace';
 import { Sound, silentNote } from './sound';
 import { startAgain, watch, webgl } from './backend';
 import { loadBaked } from './baked';
-import { Shadows } from './render/core';
+import { LAYER_LIVE, Shadows } from './render/core';
 import { pickLods } from './render/lod';
 import { T, U, makeMacroMap, makeSkyMap, makeTextures, makeVolume, plain } from './render/env';
 import { COND, Post, sceneTarget, type Cond } from './render/post';
@@ -58,8 +58,8 @@ async function boot() {
     cam.aspect = a; cam.fov = tall ? clamp(27 / a, 44, 56) : clamp(32.3 * Math.pow(16 / 9 / a, 0.35), 28, 42); cam.updateProjectionMatrix();
     renderer.setPixelRatio(1);
     if (LIVE) {
-      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt((HAND ? 3.9e6 : 8.3e6) / (innerWidth * innerHeight))), still = mode === 'open' || mode === 'explore', [film, street, calmStreet] = LEVELS[level], k = own * (still ? 1 : film), f = own * (still ? calmStreet : street);
-      W = Math.round(innerWidth * k); H = Math.round(innerHeight * k); renderer.setSize(W, H, false);
+      const own = Math.min(devicePixelRatio || 1, 3, Math.sqrt((HAND ? 3.9e6 : 8.3e6) / (innerWidth * innerHeight))), still = mode === 'open' || mode === 'explore', [film, street, calmStreet, turns] = LEVELS[level], k = own * (still ? 1 : film), f = own * (still ? calmStreet : street);
+      W = Math.round(innerWidth * k); H = Math.round(innerHeight * k); renderer.setSize(W, H, false); post.turns = still ? turns : 1;
       // The conditions are blurred at one size whatever the level, so quality never changes how strong they are
       post.resize(Math.round(innerWidth * f), Math.round(innerHeight * f), W, H, true, Math.min(1, Math.sqrt(257e3 / (W * H)))); return;
     }
@@ -74,15 +74,17 @@ async function boot() {
   });
   // The largest files go first
   const streetP = baked.street(), scene = new THREE.Scene(), lit = Promise.all([baked.light, eyes]).then(([l]) => { makeSkyMap(l.sky); makeVolume(l.A, l.B); });
-  const early: Promise<unknown>[] = [], castP = castTasks(baked, lit, (p) => { extra++; tick(); p.root.traverse((o) => { o.frustumCulled = false; }); renderer.setRenderTarget(rt); early.push(renderer.compileAsync(p.root, cam, scene)); renderer.setRenderTarget(null); });
+  // Things that move are kept out of the street's own picture
+  const live = (o: THREE.Object3D) => o.traverse((c) => { c.layers.disable(0); c.layers.enable(LAYER_LIVE); });
+  const ask = (o: THREE.Object3D, moving: boolean) => { cam.layers.set(moving ? LAYER_LIVE : 0); renderer.setRenderTarget(moving ? post.full : rt); const p = renderer.compileAsync(o, cam, scene); renderer.setRenderTarget(null); cam.layers.set(0); return p; };
+  const early: Promise<unknown>[] = [], castP = castTasks(baked, lit, (p) => { extra++; tick(); p.root.traverse((o) => { o.frustumCulled = false; }); if (LIVE) live(p.root); early.push(ask(p.root, LIVE)); });
   const [layers, street, signIm, people, [asked]] = await Promise.all([baked.layers(), streetP, baked.sign, castP, eyes, loadFruit(), lit]);
   pool.close(); mark('unpacked');
   const sign = new THREE.Texture(signIm); sign.flipY = false; sign.generateMipmaps = true; sign.minFilter = THREE.LinearMipmapLinearFilter; sign.anisotropy = 4; sign.needsUpdate = true;
   makeTextures(layers, 4);
   buildScene(street, sign, scene); const cast = new Cast(scene, people, sign), gulls = new Gulls();
   scene.add(gulls.group, dust());
-    const at3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  post.movers = [{ o: cast.gran.by.foreR, c: at3(-10, -2, 0), r: 0.17 }, { o: cast.gran.by.handR, c: at3(-8, -2, 0), r: 0.135 }, { o: cast.ball, c: at3(0, 0, 0), r: 0.135 }, { o: cast.child.by.hips, c: at3(0, -4, 0), r: 0.68 }, { o: cast.seller.by.handR, c: at3(-8, -2, 0), r: 0.16 }, { o: cast.seller.by.foreR, c: at3(-12, -2, 0), r: 0.18 }, { o: cast.far[0].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[1].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.far[2].by.hips, c: at3(0, 0, 0), r: 0.95 }, { o: cast.seller.by.handL, c: at3(8, -2, 0), r: 0.16 }];
+  if (LIVE) { const { fruit, tag, bag, box, coil, door, ropes } = cast.things; const movers = [...people.map((p) => p.root), cast.ball, ...cast['touch'], ...cast['shade'], ...fruit.map(([, m]) => m), tag, bag, box, coil, door, ...ropes.map((r) => r.mesh), ...gulls.group.children]; movers.forEach(live); post.sort(scene, movers); }
   cam.rotation.order = 'YXZ';
 
   const v = new THREE.Vector3(), dir = new THREE.Vector3();
@@ -100,11 +102,12 @@ async function boot() {
     VEIL.on.value = lost; VEIL.gaze.value.set(...gazeAt(act, H > W)); VEIL.aspect.value = W / H; VEIL.split.value = post.split.value;
     U.time.value = am; U.wind.value = calm ? 0.35 : 1;
     place(t); cast.pose(t, am, act); gulls.pose(am);
-    pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
+    // Once is enough for all the passes of a frame
+    if (LIVE) { scene.matrixWorldAutoUpdate = false; scene.updateMatrixWorld(); }
+    pickLods(cam.position, studio ? 1e6 : (LIVE ? Math.min(post.outH, 1852) * (level > 5 ? 0.6 : 1) : post.outH) * (innerHeight > innerWidth ? 0.6 : 1));
     const [f, s] = cast.focus(t);
     shadows.focus(renderer, scene, f, s);
-    post.jitter(cam);
-    renderer.setRenderTarget(rt); renderer.render(scene, cam);
+    post.street(renderer, scene, cam);
     cam.updateProjectionMatrix();
   }
   function finish(t: number, am: number, w: Record<Cond, number>, dissolve: number, end: number, act = t) {
@@ -120,7 +123,7 @@ async function boot() {
     post.focus.value = near > 0 ? d - 0.08 : 30; post.aperture.value = near * 0.014;
     post.exposure.value = 1.2 - 0.17 * near + 0.1 * smooth(13, 16, t) * smooth(22, 20, t);
     post.fade.value = 1 - 0.1 * end; post.dissolve.value = dissolve;
-    post.render(renderer, cam);
+    post.render(renderer, scene, cam);
   }
   // The last picture before a cut
   function before(s: Shot) { aside = 0; seg = s.seg - 1; drawScene(s.prev, s.prev, s.prev, s.weights.glaucoma); finish(s.prev, s.prev, s.weights, 0, 0); }
@@ -188,8 +191,8 @@ async function boot() {
   // Build every shader side by side, also for things outside the first view
   async function programs() {
     const seen: THREE.Object3D[] = []; scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; seen.push(o); } });
-    place(0); const a = shadows.compile(renderer, scene); renderer.setRenderTarget(rt); const b = renderer.compileAsync(scene, cam); renderer.setRenderTarget(null);
-    mark('asked'); await Promise.all([a, b]); seen.forEach((o) => { o.frustumCulled = true; });
+    place(0); const a = shadows.compile(renderer, scene); const b = [ask(scene, false), LIVE && ask(scene, true)];
+    mark('asked'); await Promise.all([a, ...b]); seen.forEach((o) => { o.frustumCulled = true; });
   }
   async function idle() { const b = renderer.backend as any; if (b.device) await b.device.queue.onSubmittedWorkDone(); else { const px = new Uint8Array(4); b.gl.readPixels(0, 0, 1, 1, b.gl.RGBA, b.gl.UNSIGNED_BYTE, px); } }
   // A first guess only: this clock also counts waiting. The frames themselves decide later
@@ -236,7 +239,7 @@ async function boot() {
   Object.assign(window, {
     __film: { ground, at, camera, shot, SEGS, GRAN, length: cutMode ? CUT : FILM },
     __info: { ms: Math.round(performance.now() - t0), ends: pool.ends, timings: { ...pool.timings, mix: Math.round(mixMs) }, marks, backend: gpu(), get level() { return level; }, get mode() { return mode; }, get clock() { return clock; } },
-    __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, pace, setLevel: (l: number) => { level = l; held = true; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, cam); }, __ready: true,
+    __r: { T, renderer, scene, cam, post, cast, U, drawScene, finish, none, idle, size, pace, setLevel: (l: number) => { level = l; held = true; size(); }, render: (t = 10) => { drawScene(t, t); finish(t, t, shot(t, false).weights, 0, 0); } }, __look: (a: number[], b: number[], t: number, f: number) => { paused = true; ui.show(); size(); cast.pose(t, t); const [fc, fs] = cast.focus(t); shadows.focus(renderer, scene, fc, fs); U.time.value = t; cam.fov = f; cam.updateProjectionMatrix(); cam.position.set(a[0], a[1], a[2]); cam.up.set(0, 1, 0); cam.lookAt(b[0], b[1], b[2]); cam.updateMatrixWorld(true); pickLods(cam.position, 1080); renderer.setRenderTarget(rt); renderer.render(scene, cam); for (const k of COND) post.w[k].value = 0; post.focus.value = 30; post.aperture.value = 0; post.exposure.value = 1.05; post.dissolve.value = 0; post.fade.value = 1; post.render(renderer, scene, cam); }, __ready: true,
   });
   if (studio) {
     paused = true; const [{ exporter }] = await Promise.all([import('./film/export'), mixP]), take = exporter(renderer, scene, cam, post, shadows, (t) => { filmFrame(t, cutMode); }, (t) => { const s = shot(t, cutMode); if (s.joinAt < 0 || joinDone === s.joinAt) return null; joinDone = s.joinAt; return () => before(s); }), E = (cutMode ? 25 : FILM) + 0.52;

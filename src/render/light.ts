@@ -44,7 +44,7 @@ export const haze = (col: N, p: N) => {
   return mix(col, glow, f.mul(0.92));
 };
 
-export const dist = () => length(positionWorld.sub(cameraPosition));
+export const dist = () => length(positionWorld.sub(cameraPosition)).mul(U.who);
 
 export interface ShadeIn { P: N; N: N; Ng: N; V: N; albedo: N; rough: N; f0?: N; ao: N; trans?: N; hero?: boolean; soft?: N; spec?: N; shadowOffset?: number }
 export const shade = (i: ShadeIn) => {
